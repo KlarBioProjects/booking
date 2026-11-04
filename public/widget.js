@@ -1,0 +1,274 @@
+(function () {
+  'use strict';
+
+  var qs = new URLSearchParams(location.search);
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---- per-embed theme overrides (?primary=C84911&text=...) ----------------
+  if (window.parent === window) document.body.classList.add('is-standalone');
+
+  var themeParams = { primary: '--brand', primary_text: '--brand-text', bg: '--bg', text: '--text', accent: '--accent', border: '--border', muted: '--muted' };
+  Object.keys(themeParams).forEach(function (k) {
+    var v = qs.get(k);
+    if (v && /^#?[0-9a-f]{3,8}$/i.test(v)) document.documentElement.style.setProperty(themeParams[k], v[0] === '#' ? v : '#' + v);
+  });
+  if (qs.get('hide_details') === '1') document.querySelector('.kb-host').hidden = true;
+
+  // ---- state -----------------------------------------------------------------
+  var state = {
+    cfg: null,
+    slots: [],
+    byDay: {},          // 'YYYY-MM-DD' (visitor tz) -> [slot]
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    view: null,         // { y, m } month being shown (m 0-11)
+    day: null,          // selected 'YYYY-MM-DD'
+    slot: null,         // selected slot
+  };
+
+  // ---- parent-page communication (iframe auto-height, booked event) --------
+  function post(msg) { if (window.parent !== window) window.parent.postMessage(msg, '*'); }
+  function sendHeight() { post({ type: 'klar-booking:height', height: Math.ceil(document.getElementById('app').getBoundingClientRect().height) + 2 }); }
+  if ('ResizeObserver' in window) new ResizeObserver(sendHeight).observe(document.body);
+  window.addEventListener('load', sendHeight);
+
+  // ---- date helpers (all display in visitor's chosen tz) ----------------------
+  function dayKey(date, tz) {
+    // en-CA formats as YYYY-MM-DD
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  }
+  function fmtTime(date) {
+    return new Intl.DateTimeFormat(undefined, { timeZone: state.tz, hour: 'numeric', minute: '2-digit' }).format(date);
+  }
+  function fmtLongDay(key) {
+    var p = key.split('-');
+    return new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })
+      .format(new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])));
+  }
+  function fmtFull(slot) {
+    var s = new Date(slot.start), e = new Date(slot.end);
+    var day = new Intl.DateTimeFormat(undefined, { timeZone: state.tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(s);
+    return fmtTime(s) + ' – ' + fmtTime(e) + ', ' + day;
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  // ---- data ------------------------------------------------------------------
+  function api(path, opts) {
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var err = new Error(j.error || 'Something went wrong.'); err.status = r.status; throw err; }
+        return j;
+      });
+    });
+  }
+
+  function groupSlots() {
+    state.byDay = {};
+    state.slots.forEach(function (s) {
+      var k = dayKey(new Date(s.start), state.tz);
+      (state.byDay[k] = state.byDay[k] || []).push(s);
+    });
+  }
+
+  function loadAvailability() {
+    $('app').classList.add('is-loading');
+    $('status').textContent = 'Loading availability…';
+    return api('/api/availability').then(function (j) {
+      state.slots = j.slots;
+      groupSlots();
+      $('status').textContent = state.slots.length ? '' : 'No times are available right now. Please check back soon.';
+      if (!state.view) {
+        var first = state.slots.length ? dayKey(new Date(state.slots[0].start), state.tz) : dayKey(new Date(), state.tz);
+        state.view = { y: +first.slice(0, 4), m: +first.slice(5, 7) - 1 };
+      }
+      if (state.day && !state.byDay[state.day]) state.day = null;
+      renderCalendar();
+      renderSlots();
+    }).catch(function (e) {
+      $('status').textContent = e.message;
+    }).then(function () { $('app').classList.remove('is-loading'); });
+  }
+
+  // ---- calendar --------------------------------------------------------------
+  function renderCalendar() {
+    var y = state.view.y, m = state.view.m;
+    $('monthLabel').textContent = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(Date.UTC(y, m, 1)));
+
+    var today = dayKey(new Date(), state.tz);
+    var thisMonth = today.slice(0, 7);
+    var keys = Object.keys(state.byDay).sort();
+    var lastMonth = keys.length ? keys[keys.length - 1].slice(0, 7) : thisMonth;
+    var viewMonth = y + '-' + pad(m + 1);
+    $('prevMonth').disabled = viewMonth <= thisMonth;
+    $('nextMonth').disabled = viewMonth >= lastMonth;
+
+    var grid = $('grid');
+    grid.innerHTML = '';
+    var firstDow = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7; // Monday-first
+    var daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    for (var i = 0; i < firstDow; i++) grid.appendChild(document.createElement('span'));
+    for (var d = 1; d <= daysInMonth; d++) {
+      var key = viewMonth + '-' + pad(d);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'kb-day';
+      b.textContent = d;
+      b.dataset.key = key;
+      var has = !!state.byDay[key];
+      if (has) { b.classList.add('is-available'); b.setAttribute('aria-label', fmtLongDay(key) + ', times available'); }
+      else { b.disabled = true; }
+      if (key === today) b.classList.add('is-today');
+      if (key === state.day) { b.classList.add('is-selected'); b.setAttribute('aria-pressed', 'true'); }
+      grid.appendChild(b);
+    }
+  }
+
+  function renderDow() {
+    var fmt = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', weekday: 'short' });
+    $('dow').innerHTML = '';
+    for (var i = 0; i < 7; i++) {
+      var s = document.createElement('span');
+      s.textContent = fmt.format(new Date(Date.UTC(2024, 0, 1 + i))); // 2024-01-01 is a Monday
+      $('dow').appendChild(s);
+    }
+  }
+
+  function renderSlots() {
+    var panel = $('slotsPanel');
+    if (!state.day) { panel.hidden = true; return; }
+    panel.hidden = false;
+    $('slotsDay').textContent = fmtLongDay(state.day);
+    var list = $('slotList');
+    list.innerHTML = '';
+    (state.byDay[state.day] || []).forEach(function (s) {
+      var row = document.createElement('div');
+      row.className = 'kb-slot';
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.className = 'kb-slot-time';
+      t.textContent = fmtTime(new Date(s.start));
+      row.appendChild(t);
+      if (state.slot && state.slot.start === s.start) {
+        row.classList.add('is-selected');
+        var n = document.createElement('button');
+        n.type = 'button';
+        n.className = 'kb-slot-next';
+        n.textContent = 'Next';
+        n.addEventListener('click', goToForm);
+        row.appendChild(n);
+      }
+      t.addEventListener('click', function () { state.slot = s; renderSlots(); });
+      list.appendChild(row);
+    });
+  }
+
+  // ---- steps -----------------------------------------------------------------
+  function show(step) {
+    ['stepPick', 'stepForm', 'stepDone'].forEach(function (id) { $(id).hidden = id !== step; });
+    $('whenMeta').hidden = step === 'stepPick' || !state.slot;
+    if (state.slot) $('whenText').textContent = fmtFull(state.slot);
+    sendHeight();
+  }
+
+  function goToForm() {
+    show('stepForm');
+    $('formError').textContent = '';
+    $('name').focus();
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    var f = $('form');
+    var name = f.name.value.trim(), email = f.email.value.trim();
+    if (!name) { f.name.setAttribute('aria-invalid', 'true'); $('formError').textContent = 'Please enter your name.'; f.name.focus(); return; }
+    if (!email || !f.email.checkValidity()) { f.email.setAttribute('aria-invalid', 'true'); $('formError').textContent = 'Please enter a valid e-mail address.'; f.email.focus(); return; }
+
+    var btn = $('submitBtn');
+    btn.disabled = true;
+    btn.textContent = 'Scheduling…';
+    $('formError').textContent = '';
+    api('/api/book', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        start: state.slot.start, name: name, email: email,
+        message: f.message.value.trim(), website: f.website.value, timezone: state.tz,
+      }),
+    }).then(function (res) {
+      $('doneWhen').textContent = fmtFull(res);
+      $('doneText').textContent = res.demo
+        ? 'Demo mode: no real invitation was sent.'
+        : 'A Microsoft Teams invitation is on its way to ' + email + '. Please accept it to confirm. The join link is in the invitation.';
+      show('stepDone');
+      post({ type: 'klar-booking:booked', start: res.start, end: res.end });
+    }).catch(function (err) {
+      $('formError').textContent = err.message;
+      if (err.status === 409) {
+        state.slot = null;
+        loadAvailability().then(function () { setTimeout(function () { show('stepPick'); }, 1600); });
+      }
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = 'Schedule meeting';
+    });
+  }
+
+  // ---- time-zone picker --------------------------------------------------------
+  function renderTz() {
+    var sel = $('tz');
+    var zones = (Intl.supportedValuesOf && Intl.supportedValuesOf('timeZone')) || [state.tz];
+    if (zones.indexOf(state.tz) < 0) zones.unshift(state.tz);
+    var now = new Date();
+    var frag = document.createDocumentFragment();
+    zones.forEach(function (z) {
+      var o = document.createElement('option');
+      o.value = z;
+      var t = '';
+      try { t = new Intl.DateTimeFormat(undefined, { timeZone: z, hour: 'numeric', minute: '2-digit' }).format(now); } catch (_) {}
+      o.textContent = z.replace(/_/g, ' ') + (t ? ' (' + t + ')' : '');
+      if (z === state.tz) o.selected = true;
+      frag.appendChild(o);
+    });
+    sel.appendChild(frag);
+    sel.addEventListener('change', function () {
+      state.tz = sel.value;
+      state.day = null;
+      state.slot = null;
+      groupSlots();
+      renderCalendar();
+      renderSlots();
+    });
+  }
+
+  // ---- wire up -----------------------------------------------------------------
+  $('grid').addEventListener('click', function (e) {
+    var b = e.target.closest('.kb-day.is-available');
+    if (!b) return;
+    state.day = b.dataset.key;
+    state.slot = null;
+    renderCalendar();
+    renderSlots();
+    if (window.matchMedia('(max-width: 760px)').matches) $('slotsPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('prevMonth').addEventListener('click', function () { var v = state.view; state.view = v.m === 0 ? { y: v.y - 1, m: 11 } : { y: v.y, m: v.m - 1 }; renderCalendar(); });
+  $('nextMonth').addEventListener('click', function () { var v = state.view; state.view = v.m === 11 ? { y: v.y + 1, m: 0 } : { y: v.y, m: v.m + 1 }; renderCalendar(); });
+  $('backBtn').addEventListener('click', function () { show('stepPick'); });
+  $('form').addEventListener('submit', submit);
+  $('form').addEventListener('input', function (e) { e.target.removeAttribute('aria-invalid'); $('formError').textContent = ''; });
+
+  // Prefill (?name=&email=) like Calendly
+  if (qs.get('name')) $('name').value = qs.get('name');
+  if (qs.get('email')) $('email').value = qs.get('email');
+
+  renderDow();
+  renderTz();
+  api('/api/config').then(function (cfg) {
+    state.cfg = cfg;
+    $('hostName').textContent = cfg.hostName;
+    $('meetingTitle').textContent = cfg.meetingTitle;
+    $('duration').textContent = cfg.meetingMinutes + ' min';
+    $('description').textContent = cfg.description || '';
+    if (cfg.avatarUrl) { $('avatar').src = cfg.avatarUrl; $('avatar').hidden = false; }
+    document.title = cfg.meetingTitle + ' · ' + cfg.hostName;
+  }).catch(function () {});
+  loadAvailability();
+})();

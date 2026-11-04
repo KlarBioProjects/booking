@@ -1,0 +1,170 @@
+'use strict';
+const crypto = require('crypto');
+const { DateTime } = require('luxon');
+const config = require('./config');
+const google = require('./providers/google');
+const microsoft = require('./providers/microsoft');
+
+// ---------------------------------------------------------------------------
+// 1. "Random" availability
+//
+// Each day gets a deterministic pseudo-random pattern derived from a secret seed
+// and the date, so the same day always shows the same openings (refreshing the
+// page doesn't reshuffle slots, which would look fake). A day gets 1–3 open
+// "windows" somewhere between DAY_START and DAY_END, some slots inside those
+// windows are dropped, and some days are fully booked.
+// ---------------------------------------------------------------------------
+
+function seededRandom(seed) {
+  let a = crypto.createHash('sha256').update(seed).digest().readUInt32LE(0);
+  return function mulberry32() {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const randInt = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
+const toMinutes = (hhmm) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+/** Candidate slot start times (as minute-of-day offsets) for one host-local date. */
+function candidateMinutes(dateISO, opts = config.availability) {
+  const day = DateTime.fromISO(dateISO, { zone: opts.timezone });
+  if (!opts.allowWeekends && day.weekday >= 6) return [];
+
+  const rng = seededRandom(`${opts.seed}:${dateISO}`);
+  if (rng() < opts.fullyBookedChance) return [];
+
+  const startMin = toMinutes(opts.dayStart);
+  const endMin = toMinutes(opts.dayEnd);
+  const step = opts.slotStepMinutes;
+  const dur = opts.meetingMinutes;
+
+  const r = rng();
+  const windows = r < 0.3 ? 1 : r < 0.8 ? 2 : 3;
+  const open = new Set();
+  for (let i = 0; i < windows; i++) {
+    const len = Math.max(dur, randInt(rng, Math.ceil(60 / step), Math.ceil(150 / step)) * step);
+    const latest = endMin - len;
+    if (latest < startMin) continue;
+    const s = startMin + randInt(rng, 0, Math.floor((latest - startMin) / step)) * step;
+    for (let m = s; m + dur <= s + len; m += step) open.add(m);
+  }
+
+  const all = [...open].sort((a, b) => a - b);
+  let kept = all.filter(() => rng() >= opts.slotDropChance);
+  while (kept.length > opts.maxSlotsPerDay) kept.splice(Math.floor(rng() * kept.length), 1);
+  if (kept.length === 0 && all.length) kept = [all[Math.floor(rng() * all.length)]];
+  return kept;
+}
+
+/** Candidate slots for a host-local date as UTC Date pairs. DST-safe. */
+function candidateSlots(dateISO, opts = config.availability) {
+  const day = DateTime.fromISO(dateISO, { zone: opts.timezone });
+  return candidateMinutes(dateISO, opts).map((m) => {
+    const start = day.set({ hour: Math.floor(m / 60), minute: m % 60, second: 0, millisecond: 0 });
+    return { start: start.toJSDate(), end: start.plus({ minutes: opts.meetingMinutes }).toJSDate() };
+  });
+}
+
+/** All candidate slots between now+notice and now+horizon. */
+function candidateRange(now = new Date(), opts = config.availability) {
+  const earliest = new Date(now.getTime() + opts.minNoticeHours * 3600e3);
+  const latest = new Date(now.getTime() + opts.horizonDays * 86400e3);
+  let d = DateTime.fromJSDate(now, { zone: opts.timezone }).startOf('day');
+  const last = DateTime.fromJSDate(latest, { zone: opts.timezone }).startOf('day');
+  const slots = [];
+  while (d <= last) {
+    for (const s of candidateSlots(d.toISODate(), opts)) {
+      if (s.start >= earliest && s.start <= latest) slots.push(s);
+    }
+    d = d.plus({ days: 1 });
+  }
+  return slots;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Real calendar conflicts (Google + both Outlook accounts)
+// ---------------------------------------------------------------------------
+
+let busyCache = { at: 0, data: null };
+const CACHE_MS = 60 * 1000;
+
+function demoBusy(timeMin, timeMax) {
+  // A few fake meetings so the demo shows conflicts being removed.
+  const busy = [];
+  let d = DateTime.fromJSDate(timeMin, { zone: config.availability.timezone }).startOf('day');
+  while (d.toJSDate() < timeMax) {
+    const rng = seededRandom(`demo:${d.toISODate()}`);
+    for (let i = 0; i < 3; i++) {
+      const s = d.set({ hour: randInt(rng, 7, 19), minute: rng() < 0.5 ? 0 : 30 });
+      busy.push({ start: s.toJSDate(), end: s.plus({ minutes: 60 }).toJSDate() });
+    }
+    d = d.plus({ days: 1 });
+  }
+  return busy;
+}
+
+/** Busy intervals across every connected calendar. Throws if any source fails (fail closed). */
+async function getBusy(timeMin, timeMax, { fresh = false } = {}) {
+  if (config.demoMode) return demoBusy(timeMin, timeMax);
+
+  if (!fresh && busyCache.data && Date.now() - busyCache.at < CACHE_MS
+      && busyCache.min <= timeMin && busyCache.max >= timeMax) {
+    return busyCache.data;
+  }
+
+  const sources = [];
+  if (google.isConfigured()) sources.push(google.getBusy(timeMin, timeMax));
+  for (const k of microsoft.accountKeys()) {
+    if (microsoft.isConfigured(k)) sources.push(microsoft.getBusy(k, timeMin, timeMax));
+  }
+  if (sources.length === 0) throw new Error('No calendars connected. Visit /admin to connect them.');
+
+  const data = (await Promise.all(sources)).flat();
+  busyCache = { at: Date.now(), data, min: timeMin, max: timeMax };
+  return data;
+}
+
+function invalidateBusyCache() {
+  busyCache = { at: 0, data: null };
+}
+
+function overlapsBusy(slot, busy, bufferMinutes = config.availability.bufferMinutes) {
+  const buf = bufferMinutes * 60e3;
+  return busy.some((b) => slot.start.getTime() < b.end.getTime() + buf && slot.end.getTime() > b.start.getTime() - buf);
+}
+
+/** Bookable slots right now. */
+async function getAvailability(now = new Date()) {
+  const candidates = candidateRange(now);
+  if (candidates.length === 0) return [];
+  const timeMin = new Date(candidates[0].start.getTime() - 86400e3);
+  const timeMax = new Date(candidates[candidates.length - 1].end.getTime() + 86400e3);
+  const busy = await getBusy(timeMin, timeMax);
+  return candidates.filter((s) => !overlapsBusy(s, busy));
+}
+
+/** Re-validates a single requested start time against fresh calendar data. */
+async function checkSlot(startISO, now = new Date()) {
+  const start = new Date(startISO);
+  if (Number.isNaN(start.getTime())) return { ok: false, reason: 'invalid' };
+  const slot = candidateRange(now).find((s) => s.start.getTime() === start.getTime());
+  if (!slot) return { ok: false, reason: 'unavailable' };
+  const busy = await getBusy(
+    new Date(slot.start.getTime() - 3600e3),
+    new Date(slot.end.getTime() + 3600e3),
+    { fresh: true },
+  );
+  if (overlapsBusy(slot, busy)) return { ok: false, reason: 'taken' };
+  return { ok: true, slot };
+}
+
+module.exports = {
+  seededRandom, candidateMinutes, candidateSlots, candidateRange,
+  overlapsBusy, getAvailability, checkSlot, invalidateBusyCache,
+};
