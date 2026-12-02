@@ -61,10 +61,11 @@ const config = {
     clientId: str('MS_CLIENT_ID'),
     clientSecret: str('MS_CLIENT_SECRET'),
     tenant: str('MS_TENANT', 'common'),
+    // MS_ACCOUNTS: how many Outlook accounts to use (1 or 2).
     accounts: [
-      { key: 'ms1', label: str('MS1_LABEL', 'Outlook account 1'), refreshToken: str('MS1_REFRESH_TOKEN') },
+      { key: 'ms1', label: str('MS1_LABEL', 'Outlook'), refreshToken: str('MS1_REFRESH_TOKEN') },
       { key: 'ms2', label: str('MS2_LABEL', 'Outlook account 2'), refreshToken: str('MS2_REFRESH_TOKEN') },
-    ],
+    ].slice(0, Math.min(2, Math.max(1, num('MS_ACCOUNTS', 1)))),
     // Which Microsoft account organises the Teams meeting (ms1 or ms2).
     teamsAccount: str('TEAMS_ACCOUNT', 'ms1'),
   },
