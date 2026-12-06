@@ -8,6 +8,7 @@ A self-hosted, Calendly-style booking widget for [klarbio.com](https://klarbio.c
 - **Real calendars:** it checks **Google Calendar** and **Outlook / Microsoft 365**. A time that clashes with an existing event, including a 10-minute buffer, is never offered.
 - **Realistic availability:** it doesn't show a wide-open calendar. It offers a believable handful of times, mostly within working hours (09:00–17:00 CET), and occasionally early or late (06:00–21:30).
 - **Teams invitation:** booking creates a **Microsoft Teams meeting** and invites the visitor. Microsoft e-mails them the invitation with the **Join** link and **Accept / Decline** buttons.
+- **You get told:** you get an e-mail whenever someone books, reschedules or cancels. It includes their name, e-mail address and message. Replying goes straight to the guest.
 - **Reschedule or cancel:** the invitation and the confirmation screen include a private link. Visitors can use it to move the meeting to another open time or cancel it. Microsoft then sends them the updated invitation or a cancellation.
 
 ```
@@ -125,7 +126,7 @@ It also runs on any other Node 20+ host with `npm start`. There it stores logins
 2. Open **Certificates & secrets → New client secret**.
    - Copy the *Value* into `MS_CLIENT_SECRET`, and the Application (client) ID into `MS_CLIENT_ID`.
    - Secrets expire (after 24 months at most), so put a reminder in your calendar.
-3. Open **API permissions → Microsoft Graph → Delegated** and add `User.Read`, `Calendars.ReadWrite`, `offline_access`, `openid` and `email`.
+3. Open **API permissions → Microsoft Graph → Delegated** and add `User.Read`, `Calendars.ReadWrite`, `Mail.Send`, `offline_access`, `openid` and `email`. `Mail.Send` is only used to e-mail you booking notifications.
 
 The account must be a work or school Microsoft 365 account with a Teams licence. Personal outlook.com accounts can't create Teams meetings through the API.
 
@@ -133,7 +134,9 @@ The account must be a work or school Microsoft 365 account with a Teams licence.
 
 1. Open `<PUBLIC_URL>/admin?token=<ADMIN_TOKEN>`.
 2. Click **Connect** for Google and for Outlook, and sign in.
-3. Click **Test** to see the busy times the app can read.
+3. Click **Test** to see the busy times the app can read, and send yourself a test notification e-mail.
+
+Notifications go to the connected Outlook address. To send them somewhere else, set `NOTIFY_EMAIL`.
 
 ## Brand colours
 

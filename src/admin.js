@@ -1,5 +1,5 @@
 'use strict';
-// Admin pages for connecting the three calendars via OAuth.
+// Admin pages for connecting the calendars via OAuth.
 // Open  {PUBLIC_URL}/admin?token=ADMIN_TOKEN
 const crypto = require('crypto');
 const express = require('express');
@@ -69,7 +69,10 @@ router.get('/', requireAdmin, (req, res) => {
   </div>`).join('')}
   <p><small>Redirect URIs to register:<br>Google: <code>${esc(config.publicUrl)}/admin/callback/google</code><br>
   Microsoft: <code>${esc(config.publicUrl)}/admin/callback/microsoft</code></small></p>
-  <p><a href="/admin/test?token=${t}">Test: fetch busy times for the next 7 days →</a></p>`));
+  <p><a href="/admin/test?token=${t}">Test: fetch busy times for the next 7 days →</a></p>
+  <p><a href="/admin/test-email?token=${t}">Test: send me a booking notification e-mail →</a><br>
+  <small>Notifications go to ${esc(config.host.notifyEmail || tokens.email(config.microsoft.teamsAccount) || '(connect Outlook first)')}.
+  If this test fails, click Reconnect next to Outlook and allow "Send mail as you".</small></p>`));
 });
 
 router.get('/connect/:account', requireAdmin, (req, res) => {
@@ -116,6 +119,24 @@ router.get('/test', requireAdmin, async (req, res) => {
   if (google.isConfigured()) await run('google', () => google.getBusy(now, until));
   for (const k of microsoft.accountKeys()) if (microsoft.isConfigured(k)) await run(k, () => microsoft.getBusy(k, now, until));
   res.type('application/json').send(JSON.stringify(out, null, 2));
+});
+
+router.get('/test-email', requireAdmin, async (req, res) => {
+  const to = config.host.notifyEmail || tokens.email(config.microsoft.teamsAccount);
+  const back = `<p><a href="/admin?token=${encodeURIComponent(req.query.token)}">← Back to admin</a></p>`;
+  try {
+    await microsoft.sendMail({
+      to,
+      subject: 'Test: booking notifications are working',
+      html: '<p>This is a test from your booking page. You will get an e-mail like this whenever someone books, moves or cancels a meeting.</p>',
+    });
+    res.send(page('Test e-mail sent', `<h1>Test e-mail sent</h1><p class="ok">Sent to ${esc(to)}. Check your inbox.</p>${back}`));
+  } catch (e) {
+    res.status(502).send(page('Test e-mail failed', `<h1>Test e-mail failed</h1>
+    <p class="no">The app isn't allowed to send e-mail yet.</p>
+    <p>Go back, click <b>Reconnect</b> next to Outlook, sign in and accept the new permission ("Send mail as you").</p>
+    <p><small>${esc(e.message)}</small></p>${back}`));
+  }
 });
 
 module.exports = router;

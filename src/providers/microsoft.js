@@ -6,8 +6,12 @@ const tokens = require('../tokens');
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 // Read busy times, and create / move / cancel the Teams meetings.
 const scopesFor = () => ['offline_access', 'openid', 'email', 'User.Read', 'Calendars.ReadWrite'];
+// E-mail the host about new / moved / cancelled bookings. Asked for at sign-in, but fetched
+// separately, so calendar access keeps working on accounts connected before it was added.
+const MAIL_SCOPES = ['offline_access', 'Mail.Send'];
 const BLOCKING = new Set(['busy', 'tentative', 'oof', 'unknown']);
 const access = {}; // key -> { token, expires }
+const mailAccess = {}; // key -> { token, expires }
 // Hidden property on each booked event holding its booking ID (see src/bookings.js).
 const BOOKING_PROP = 'String {1f496fcc-f5f3-4777-a852-aace75801cac} Name KlarBookingId';
 
@@ -23,21 +27,21 @@ function authUrl(key, state) {
     response_type: 'code',
     redirect_uri: `${config.publicUrl}/admin/callback/microsoft`,
     response_mode: 'query',
-    scope: scopesFor(key).join(' '),
+    scope: [...scopesFor(key), 'Mail.Send'].join(' '),
     prompt: 'select_account',
     state,
   });
   return `https://login.microsoftonline.com/${config.microsoft.tenant}/oauth2/v2.0/authorize?${p}`;
 }
 
-async function tokenRequest(key, params) {
+async function tokenRequest(key, params, scopes = scopesFor(key), cache = access) {
   const res = await fetch(`https://login.microsoftonline.com/${config.microsoft.tenant}/oauth2/v2.0/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       client_id: config.microsoft.clientId,
       client_secret: config.microsoft.clientSecret,
-      scope: scopesFor(key).join(' '),
+      scope: scopes.join(' '),
       ...params,
     }),
   });
@@ -45,7 +49,7 @@ async function tokenRequest(key, params) {
   if (!res.ok) throw new Error(`Microsoft token error (${key}): ${json.error} ${json.error_description || ''}`);
   // Microsoft rotates refresh tokens — always persist the newest one.
   if (json.refresh_token) await tokens.set(key, json.refresh_token);
-  access[key] = { token: json.access_token, expires: Date.now() + (json.expires_in - 60) * 1000 };
+  cache[key] = { token: json.access_token, expires: Date.now() + (json.expires_in - 60) * 1000 };
   return json;
 }
 
@@ -68,8 +72,15 @@ async function accessToken(key) {
   return json.access_token;
 }
 
+async function mailToken(key) {
+  const a = mailAccess[key];
+  if (a && Date.now() < a.expires) return a.token;
+  const json = await tokenRequest(key, { grant_type: 'refresh_token', refresh_token: tokens.get(key) }, MAIL_SCOPES, mailAccess);
+  return json.access_token;
+}
+
 async function graph(key, pathOrUrl, opts = {}) {
-  const token = await accessToken(key);
+  const token = opts.token || await accessToken(key);
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : GRAPH + pathOrUrl;
   const res = await fetch(url, {
     ...opts,
@@ -187,7 +198,25 @@ async function cancelMeeting(eventId, reason) {
   });
 }
 
+/** Sends an e-mail from the organiser's mailbox. Needs the Mail.Send permission. */
+async function sendMail({ to, subject, html, replyTo }) {
+  const key = config.microsoft.teamsAccount;
+  await graph(key, '/me/sendMail', {
+    method: 'POST',
+    token: await mailToken(key),
+    body: JSON.stringify({
+      message: {
+        subject,
+        body: { contentType: 'HTML', content: html },
+        toRecipients: [{ emailAddress: { address: to } }],
+        ...(replyTo && { replyTo: [{ emailAddress: replyTo }] }),
+      },
+      saveToSentItems: false,
+    }),
+  });
+}
+
 module.exports = {
   accountKeys, isConfigured, authUrl, exchangeCode, getBusy,
-  createTeamsMeeting, findBooking, moveMeeting, cancelMeeting,
+  createTeamsMeeting, findBooking, moveMeeting, cancelMeeting, sendMail,
 };

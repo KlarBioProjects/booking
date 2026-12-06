@@ -30,6 +30,8 @@ const config = {
     meetingTitle: str('MEETING_TITLE', 'Discovery call'),
     description: str('MEETING_DESCRIPTION'), // optional text under the meeting details
     avatarUrl: str('HOST_AVATAR_URL'),
+    // Where booking notifications go. Defaults to the connected Outlook account's address.
+    notifyEmail: str('NOTIFY_EMAIL'),
   },
 
   availability: {

@@ -6,7 +6,9 @@
 // private "manage" link holding the ID plus an HMAC signature, so only someone
 // with the link can reschedule or cancel, and IDs can't be guessed.
 const crypto = require('crypto');
+const { DateTime } = require('luxon');
 const config = require('./config');
+const tokens = require('./tokens');
 const microsoft = require('./providers/microsoft');
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -24,6 +26,43 @@ function verifyToken(token) {
   return given.length === expected.length && crypto.timingSafeEqual(given, expected) ? id : null;
 }
 
+// ---------------------------------------------------------------------------
+// E-mails to the host. Microsoft already e-mails the guest; this tells *you*.
+// A failed notification is logged but never fails the booking itself.
+// ---------------------------------------------------------------------------
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function when(start, end) {
+  const z = config.availability.timezone;
+  const s = DateTime.fromJSDate(start, { zone: z });
+  const e = DateTime.fromJSDate(end, { zone: z });
+  return `${s.toFormat('cccc d LLLL, HH:mm')}–${e.toFormat('HH:mm')} (${config.availability.timezoneLabel})`;
+}
+
+async function notifyHost(kind, b) {
+  const to = config.host.notifyEmail || tokens.email(config.microsoft.teamsAccount);
+  const titles = { booked: 'New booking', moved: 'Booking moved', cancelled: 'Booking cancelled' };
+  const subject = `${titles[kind]}: ${b.name} · ${when(b.start, b.end)}`;
+  const rows = [
+    ['Who', `${esc(b.name)} &lt;<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>&gt;`],
+    [kind === 'moved' ? 'New time' : 'When', esc(when(b.start, b.end))],
+    kind === 'moved' && b.previous && ['Was', esc(when(b.previous.start, b.previous.end))],
+    b.message && ['Message', esc(b.message).replace(/\n/g, '<br>')],
+    b.reason && ['Reason', esc(b.reason).replace(/\n/g, '<br>')],
+    b.joinUrl && ['Teams', `<a href="${esc(b.joinUrl)}">Join link</a>`],
+  ].filter(Boolean);
+  const html = `<p><b>${titles[kind]}</b> for your ${esc(config.host.meetingTitle.toLowerCase())}.</p>`
+    + `<table cellpadding="4" style="border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="color:#575955;vertical-align:top">${k}</td><td>${v}</td></tr>`).join('')}</table>`
+    + `<p style="color:#575955">Reply to this e-mail to write to ${esc(b.name)}.</p>`;
+  if (config.demoMode) return console.log(`[demo] would e-mail host: ${subject}`);
+  if (!to) return console.warn('[notify] no host e-mail address known; skipping');
+  try {
+    await microsoft.sendMail({ to, subject, html, replyTo: { address: b.email, name: b.name } });
+  } catch (e) {
+    console.error('[notify] could not e-mail the host (reconnect Outlook in /admin to allow sending mail):', e.message);
+  }
+}
+
 // Demo mode keeps bookings in memory so the whole flow can be tried locally.
 const demo = new Map();
 
@@ -37,6 +76,7 @@ async function create({ start, end, name, email, message }) {
   } else {
     ({ joinUrl } = await microsoft.createTeamsMeeting({ start, end, name, email, message, bookingId: id, manageUrl: url }));
   }
+  await notifyHost('booked', { start, end, name, email, message, joinUrl });
   return { id, joinUrl, manageUrl: url };
 }
 
@@ -53,18 +93,20 @@ async function reschedule(booking, start, end) {
   if (config.demoMode) {
     demo.set(booking.eventId, { ...demo.get(booking.eventId), start, end });
     console.log(`[demo] moved ${booking.eventId} to ${start.toISOString()}`);
-    return;
+  } else {
+    await microsoft.moveMeeting(booking.eventId, start, end);
   }
-  await microsoft.moveMeeting(booking.eventId, start, end);
+  await notifyHost('moved', { ...booking, start, end, previous: booking });
 }
 
 async function cancel(booking, reason) {
   if (config.demoMode) {
     demo.delete(booking.eventId);
     console.log(`[demo] cancelled ${booking.eventId}`);
-    return;
+  } else {
+    await microsoft.cancelMeeting(booking.eventId, reason);
   }
-  await microsoft.cancelMeeting(booking.eventId, reason);
+  await notifyHost('cancelled', { ...booking, reason });
 }
 
 module.exports = { manageToken, manageUrl, verifyToken, create, find, reschedule, cancel };
