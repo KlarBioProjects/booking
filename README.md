@@ -24,7 +24,7 @@ npm install
 npm run demo
 ```
 
-Open http://localhost:3000. You'll see a sample "website" with both embed styles. Demo mode uses fake busy times and doesn't send invitations.
+Open http://localhost:3000 to see the booking page. Demo mode uses fake busy times and doesn't send invitations.
 
 ## 2. Embed on your website
 
@@ -32,20 +32,20 @@ Open http://localhost:3000. You'll see a sample "website" with both embed styles
 
 ```html
 <div class="klar-booking-inline" style="min-width:320px;height:700px;"></div>
-<script src="https://book.klarbio.com/embed.js" async></script>
+<script src="https://booking-eight-beryl.vercel.app/embed.js" async></script>
 ```
 
 **Popup button**:
 
 ```html
 <a href="#" data-klar-booking-popup>Book a meeting</a>
-<script src="https://book.klarbio.com/embed.js" async></script>
+<script src="https://booking-eight-beryl.vercel.app/embed.js" async></script>
 ```
 
 Optional `data-` attributes work on either element: `data-primary="#C84911"`, `data-text`, `data-bg`, `data-name`, `data-email` (prefill) and `data-hide-details="1"`.
 From your own JS you can call `KlarBooking.open()`. To react when someone books, listen for the event:
 `window.addEventListener('klar-booking:booked', e => console.log(e.detail))`.
-The widget also works as a direct link: `https://book.klarbio.com/widget`.
+The booking page also works as a direct link: `https://booking-eight-beryl.vercel.app/`.
 
 ## 3. Deploy to Vercel
 

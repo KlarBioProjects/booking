@@ -41,7 +41,8 @@ const themeCss = `:root{--brand:${t.primary};--brand-hover:${t.primaryHover};--b
   + `--bg:${t.background};--surface:${t.surface};--text:${t.text};--muted:${t.muted};--border:${t.border};`
   + `--font:${t.font};--font-heading:${t.fontHeading};--font-label:${t.fontLabel};--radius:${t.radius};--btn-radius:${t.buttonRadius};}`;
 
-app.get('/widget', (req, res) => {
+// The booking page itself: shown at / (standalone) and /widget (inside the embed iframe).
+app.get(['/', '/widget'], (req, res) => {
   const ancestors = config.embedAllowedOrigins.includes('*') ? '*' : config.embedAllowedOrigins.join(' ');
   res.set('Content-Security-Policy', `frame-ancestors 'self' ${ancestors}`);
   res.set('Cache-Control', 'no-cache');
@@ -55,7 +56,6 @@ app.get('/embed.js', (req, res) => {
 
 // On Vercel these files are served straight from public/ by the CDN; locally Express serves them.
 app.use(express.static(publicDir, { maxAge: '5m', index: false }));
-app.get('/', (req, res) => res.sendFile(path.join(publicDir, 'demo.html')));
 app.get('/health', (req, res) => res.json({ ok: true, demo: config.demoMode }));
 
 // --- API ---------------------------------------------------------------------
