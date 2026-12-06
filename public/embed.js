@@ -17,7 +17,8 @@
  */
 (function () {
   'use strict';
-  if (window.KlarBooking) return;
+  // Loaded twice (e.g. a page builder re-rendering the snippet)? Just set up any new placeholders.
+  if (window.KlarBooking) { window.KlarBooking.init(); return; }
 
   var script = document.currentScript;
   var origin = script ? new URL(script.src).origin : '';
@@ -122,4 +123,16 @@
   window.KlarBooking = { open: open, close: close, init: init };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
+
+  // Placeholders added later (page builders such as Elementor, or single-page apps) are set up too.
+  if ('MutationObserver' in window) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        for (var j = 0; j < muts[i].addedNodes.length; j++) {
+          var n = muts[i].addedNodes[j];
+          if (n.nodeType === 1 && (n.matches('.klar-booking-inline') || n.querySelector('.klar-booking-inline'))) { init(); return; }
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
 })();
