@@ -28,7 +28,7 @@ const config = {
   host: {
     name: str('HOST_NAME', 'KlarBio'),
     meetingTitle: str('MEETING_TITLE', 'Discovery call'),
-    description: str('MEETING_DESCRIPTION', 'A short call on Microsoft Teams.'),
+    description: str('MEETING_DESCRIPTION'), // optional text under the meeting details
     avatarUrl: str('HOST_AVATAR_URL'),
   },
 

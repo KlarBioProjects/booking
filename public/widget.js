@@ -358,6 +358,7 @@
     $('meetingTitle').textContent = cfg.meetingTitle;
     $('duration').textContent = cfg.meetingMinutes + ' min';
     $('description').textContent = cfg.description || '';
+    $('description').hidden = !cfg.description;
     if (cfg.avatarUrl) { $('avatar').src = cfg.avatarUrl; $('avatar').hidden = false; }
     document.title = cfg.meetingTitle + ' · ' + cfg.hostName;
   }).catch(function () {});
