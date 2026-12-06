@@ -2,6 +2,7 @@
   "name": "klar-booking",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Embeddable meeting-booking widget backed by Google + Outlook calendars, booking Microsoft Teams meetings.",
   "main": "server.js",
   "type": "commonjs",

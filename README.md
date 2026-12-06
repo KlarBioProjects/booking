@@ -202,3 +202,7 @@ I built this with [Claude Code](https://claude.com/claude-code), Anthropic's cod
 5. **Keeping it safe.** I never pasted secrets into the chat. Keys went into Vercel directly or through secure forms. The repository holds no credentials.
 
 What I took away: describe the outcome and the constraints, let it build a working version you can click through early, and test with real accounts as soon as you can.
+
+## Licence
+
+MIT. You are welcome to copy and adapt this for your own booking page; see [LICENSE](LICENSE). The KlarBio name, logo and brand colours are not part of that licence, so please swap them for your own.
