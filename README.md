@@ -87,6 +87,11 @@ Safety rules:
 - **Cancel:** the event is cancelled and Microsoft sends the cancellation.
 - **Limit:** a meeting can't be changed once it has started.
 
+Guests can also act from the invitation in their own calendar:
+
+- **Decline:** the slot opens up again on the booking page. Microsoft tells you about the decline.
+- **Propose new time** (in Outlook): you get the proposal and accept or reject it in your own Outlook.
+
 ## Deploy to Vercel
 
 1. **Import the repository:** in Vercel, choose **Add New… → Project → Import**. Leave the build settings alone; `vercel.json` handles them.

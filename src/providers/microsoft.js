@@ -8,6 +8,8 @@ const GRAPH = 'https://graph.microsoft.com/v1.0';
 const scopesFor = () => ['offline_access', 'openid', 'email', 'User.Read', 'Calendars.ReadWrite'];
 const BLOCKING = new Set(['busy', 'tentative', 'oof', 'unknown']);
 const access = {}; // key -> { token, expires }
+// Hidden property on each booked event holding its booking ID (see src/bookings.js).
+const BOOKING_PROP = 'String {1f496fcc-f5f3-4777-a852-aace75801cac} Name KlarBookingId';
 
 const accountKeys = () => config.microsoft.accounts.map((a) => a.key);
 
@@ -86,12 +88,18 @@ async function graph(key, pathOrUrl, opts = {}) {
 
 const utc = (s) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
 
+/** True if this is a meeting booked through the widget and the guest declined it in their calendar. */
+const declinedBooking = (ev) => (ev.singleValueExtendedProperties || []).length > 0
+  && (ev.attendees || []).length > 0
+  && ev.attendees.every((a) => a.status && a.status.response === 'declined');
+
 /** Busy intervals from the account's default calendar. */
 async function getBusy(key, timeMin, timeMax) {
   const q = new URLSearchParams({
     startDateTime: timeMin.toISOString(),
     endDateTime: timeMax.toISOString(),
-    $select: 'start,end,showAs,isCancelled',
+    $select: 'start,end,showAs,isCancelled,attendees',
+    $expand: `singleValueExtendedProperties($filter=id eq '${BOOKING_PROP}')`,
     $top: '250',
   });
   const busy = [];
@@ -99,16 +107,14 @@ async function getBusy(key, timeMin, timeMax) {
   while (next) {
     const page = await graph(key, next);
     for (const ev of page.value || []) {
-      if (ev.isCancelled || !BLOCKING.has(ev.showAs)) continue;
+      // A booking the guest declined (e.g. with "Decline" in Outlook) frees the slot again.
+      if (ev.isCancelled || !BLOCKING.has(ev.showAs) || declinedBooking(ev)) continue;
       busy.push({ start: utc(ev.start.dateTime), end: utc(ev.end.dateTime) });
     }
     next = page['@odata.nextLink'];
   }
   return busy;
 }
-
-// Hidden property on each booked event holding its booking ID (see src/bookings.js).
-const BOOKING_PROP = 'String {1f496fcc-f5f3-4777-a852-aace75801cac} Name KlarBookingId';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -136,7 +142,7 @@ async function createTeamsMeeting({ start, end, name, email, message, bookingId,
       isOnlineMeeting: true,
       onlineMeetingProvider: 'teamsForBusiness',
       responseRequested: true,
-      allowNewTimeProposals: false,
+      allowNewTimeProposals: true, // guests can use "Propose new time" in Outlook
       showAs: 'busy',
       isReminderOn: true,
       reminderMinutesBeforeStart: 15,
@@ -157,7 +163,7 @@ async function findBooking(bookingId) {
   });
   const page = await graph(key, `/me/events?${q}`);
   const ev = (page.value || [])[0];
-  if (!ev || ev.isCancelled) return null;
+  if (!ev || ev.isCancelled || declinedBooking(ev)) return null;
   const guest = ((ev.attendees || [])[0] || {}).emailAddress || {};
   return { eventId: ev.id, start: utc(ev.start.dateTime), end: utc(ev.end.dateTime), name: guest.name || '', email: guest.address || '' };
 }
