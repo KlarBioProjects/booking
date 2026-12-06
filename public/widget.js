@@ -6,6 +6,7 @@
 
   // ---- per-embed theme overrides (?primary=C84911&text=...) ----------------
   if (window.parent === window) document.body.classList.add('is-standalone');
+  $('year').textContent = new Date().getFullYear();
 
   var themeParams = { primary: '--brand', primary_text: '--brand-text', bg: '--bg', text: '--text', accent: '--accent', border: '--border', muted: '--muted' };
   Object.keys(themeParams).forEach(function (k) {

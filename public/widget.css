@@ -6,7 +6,38 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; }
-body.is-standalone { background: var(--surface); padding: 24px 16px; }
+body.is-standalone { background: var(--surface); }
+
+/* Site header + footer, matching klarbio.com. Hidden inside the embed iframe. */
+.kb-site { display: none; }
+body.is-standalone .kb-site { display: flex; }
+.kb-site-header {
+  max-width: 1216px; margin: 0 auto; padding: 22px 32px; align-items: center; justify-content: space-between; gap: 32px;
+}
+.kb-site-logo img { display: block; height: 55px; width: auto; }
+.kb-site-nav { display: flex; gap: 24px; }
+.kb-site-nav a { color: var(--text); font-weight: 600; font-size: 15px; text-decoration: none; }
+.kb-site-nav a:hover { color: var(--brand); }
+body.is-standalone .kb-site-main { padding: 16px 16px 64px; }
+.kb-site-footer {
+  flex-direction: column; background: linear-gradient(135deg, #1F1B24 0%, #282828 100%);
+  color: rgba(255, 255, 255, .78); padding: 72px 32px 32px; line-height: 1.7;
+}
+.kb-site-footer-grid, .kb-site-footer-bottom { width: 100%; max-width: 1152px; margin: 0 auto; }
+.kb-site-footer-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+.kb-site-footer img { display: block; height: 47px; width: auto; }
+.kb-site-rule { display: block; width: 64px; height: 3px; background: var(--accent); margin: 20px 0; }
+.kb-site-footer h2 {
+  margin: 0 0 20px; color: var(--accent); font-family: var(--font); font-size: 12.8px; font-weight: 700;
+  letter-spacing: .14em; text-transform: uppercase;
+}
+.kb-site-footer p { margin: 0 0 16px; }
+.kb-site-footer a { color: inherit; text-decoration: none; }
+.kb-site-footer a:hover { color: #fff; }
+.kb-site-footer-bottom {
+  display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  margin-top: 48px; padding-top: 28px; border-top: 1px solid rgba(255, 255, 255, .15); font-size: 14px;
+}
 body {
   font-family: var(--font);
   color: var(--text);
@@ -132,6 +163,12 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 @keyframes kb-pulse { 50% { opacity: .35; } }
 
 @media (max-width: 760px) {
+  .kb-site-header { padding: 16px; }
+  .kb-site-logo img { height: 42px; }
+  .kb-site-nav { display: none; }
+  body.is-standalone .kb-site-main { padding: 0 0 40px; }
+  .kb-site-footer { padding: 48px 16px 24px; }
+  .kb-site-footer-grid { grid-template-columns: 1fr; gap: 8px; }
   .kb { grid-template-columns: 1fr; border-radius: 0; border-left: 0; border-right: 0; }
   .kb-host { border-right: 0; border-bottom: 1px solid var(--border); padding: 20px 16px; }
   .kb-title { font-size: 20px; margin-bottom: 10px; }
