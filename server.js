@@ -7,6 +7,7 @@ const availability = require('./src/availability');
 const bookings = require('./src/bookings');
 const admin = require('./src/admin');
 const tokens = require('./src/tokens');
+const settings = require('./src/settings');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -60,7 +61,7 @@ app.get('/health', (req, res) => res.json({ ok: true, demo: config.demoMode }));
 
 // --- API ---------------------------------------------------------------------
 app.use('/api', async (req, res, next) => {
-  try { await tokens.init(); next(); } catch (e) { console.error('[tokens]', e.message); res.status(503).json({ error: 'Storage unavailable.' }); }
+  try { await Promise.all([tokens.init(), settings.init()]); next(); } catch (e) { console.error('[tokens]', e.message); res.status(503).json({ error: 'Storage unavailable.' }); }
 });
 
 app.get('/api/config', (req, res) => {

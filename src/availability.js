@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { DateTime } = require('luxon');
 const config = require('./config');
+const settings = require('./settings');
 const google = require('./providers/google');
 const microsoft = require('./providers/microsoft');
 
@@ -14,7 +15,8 @@ const microsoft = require('./providers/microsoft');
 // the page doesn't reshuffle them). A day gets 1–3 open "windows", most of them
 // inside normal working hours (WORK_START–WORK_END) and the rest anywhere between
 // DAY_START and DAY_END. Some slots inside those windows are dropped, and some
-// days are fully booked.
+// days are fully booked. Open weekdays, closed dates and "always show times"
+// days come from the /admin page (src/settings.js).
 // ---------------------------------------------------------------------------
 
 function seededRandom(seed) {
@@ -34,12 +36,15 @@ const toMinutes = (hhmm) => {
 };
 
 /** Candidate slot start times (as minute-of-day offsets) for one host-local date. */
-function candidateMinutes(dateISO, opts = config.availability) {
+function candidateMinutes(dateISO, opts = settings.apply()) {
   const day = DateTime.fromISO(dateISO, { zone: opts.timezone });
-  if (!opts.allowWeekends && day.weekday >= 6) return [];
+  const openDays = opts.openDays || (opts.allowWeekends ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5]);
+  if (!openDays.includes(day.weekday)) return [];
+  if ((opts.closedDates || []).some((r) => dateISO >= r.from && dateISO <= r.to)) return [];
 
   const rng = seededRandom(`${opts.seed}:${dateISO}`);
-  if (rng() < opts.fullyBookedChance) return [];
+  const fullyBooked = rng() < opts.fullyBookedChance; // always drawn, so patterns stay stable
+  if (fullyBooked && !(opts.alwaysOpenDays || []).includes(day.weekday)) return [];
 
   const startMin = toMinutes(opts.dayStart);
   const endMin = toMinutes(opts.dayEnd);
@@ -73,7 +78,7 @@ function candidateMinutes(dateISO, opts = config.availability) {
 }
 
 /** Candidate slots for a host-local date as UTC Date pairs. DST-safe. */
-function candidateSlots(dateISO, opts = config.availability) {
+function candidateSlots(dateISO, opts = settings.apply()) {
   const day = DateTime.fromISO(dateISO, { zone: opts.timezone });
   return candidateMinutes(dateISO, opts).map((m) => {
     const start = day.set({ hour: Math.floor(m / 60), minute: m % 60, second: 0, millisecond: 0 });
@@ -82,7 +87,7 @@ function candidateSlots(dateISO, opts = config.availability) {
 }
 
 /** All candidate slots between now+notice and now+horizon. */
-function candidateRange(now = new Date(), opts = config.availability) {
+function candidateRange(now = new Date(), opts = settings.apply()) {
   const earliest = new Date(now.getTime() + opts.minNoticeHours * 3600e3);
   const latest = new Date(now.getTime() + opts.horizonDays * 86400e3);
   let d = DateTime.fromJSDate(now, { zone: opts.timezone }).startOf('day');

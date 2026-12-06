@@ -83,3 +83,35 @@ test('candidateRange respects minimum notice and horizon', () => {
     assert.ok(s.start - now <= 30 * 86400e3);
   }
 });
+
+test('admin settings: open days, closed dates and "always show times" days', () => {
+  const dates = [];
+  let d = DateTime.fromISO('2027-01-04', { zone: opts.timezone }); // a Monday
+  for (let i = 0; i < 140; i++, d = d.plus({ days: 1 })) dates.push(d);
+
+  // Tuesdays and Wednesdays always get times; the other days' patterns are unchanged.
+  const always = { ...opts, openDays: [1, 2, 3, 4, 5], alwaysOpenDays: [2, 3] };
+  for (const day of dates) {
+    const base = av.candidateMinutes(day.toISODate(), opts);
+    const withSetting = av.candidateMinutes(day.toISODate(), always);
+    if ([2, 3].includes(day.weekday)) assert.ok(withSetting.length > 0, `${day.toISODate()} has times`);
+    else assert.deepStrictEqual(withSetting, base);
+    if (base.length) assert.deepStrictEqual(withSetting, base, 'days that were open keep the same times');
+  }
+
+  // Closed dates and closed weekdays have no times.
+  const closed = { ...opts, openDays: [1, 2, 3, 4], fullyBookedChance: 0, closedDates: [{ from: '2027-01-05', to: '2027-01-06' }] };
+  assert.deepStrictEqual(av.candidateMinutes('2027-01-05', closed), []);
+  assert.deepStrictEqual(av.candidateMinutes('2027-01-06', closed), []);
+  assert.deepStrictEqual(av.candidateMinutes('2027-01-08', closed), []); // Friday not open
+  assert.ok(av.candidateMinutes('2027-01-07', closed).length > 0);
+});
+
+test('closed dates are parsed from simple text', () => {
+  const settings = require('../src/settings');
+  assert.deepStrictEqual(settings.parseClosedDates('2026-12-24 to 2027-01-01\n2027-04-02'), [
+    { from: '2026-12-24', to: '2027-01-01' }, { from: '2027-04-02', to: '2027-04-02' },
+  ]);
+  assert.deepStrictEqual(settings.parseClosedDates(''), []);
+  assert.throws(() => settings.parseClosedDates('24 December'));
+});

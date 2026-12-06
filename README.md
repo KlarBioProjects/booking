@@ -68,6 +68,15 @@ For each day, in Stockholm time:
 4. **About 30% of the slots in those windows are dropped** (`SLOT_DROP_CHANCE`), and a day shows at most `MAX_SLOTS_PER_DAY` (6).
 5. **Clashes and timing:** any slot that clashes with a real event (± `BUFFER_MINUTES`) is removed. So are slots less than `MIN_NOTICE_HOURS` (12) away or more than `HORIZON_DAYS` (30) ahead.
 
+**Change it on the admin page.** The **Availability** section of `/admin` lets you set:
+
+- which weekdays are open;
+- days that should always show some times, never "fully booked";
+- how busy you look: *Very busy*, *Somewhat busy* or *Fairly open*;
+- closed dates, such as holidays and vacations.
+
+A 4-week preview shows what visitors will see. Changes take effect within a minute, with no redeploy. They're stored in Upstash Redis, next to the logins.
+
 The pattern comes from `AVAILABILITY_SEED`, so it's stable: refreshing the page never reshuffles it. Change the seed to get a new pattern.
 
 Safety rules:
@@ -155,12 +164,14 @@ The defaults match klarbio.com. Override any of them with the `THEME_*` variable
 ```
 server.js                   Express app: booking page, embed.js, API, admin
 src/config.js               all settings (environment variables)
+src/settings.js             availability settings changed on /admin
+src/store.js                JSON storage (Upstash Redis on Vercel, else DATA_DIR)
 src/availability.js         realistic availability + calendar conflict filter
 src/bookings.js             create / find / reschedule / cancel, signed manage links
 src/providers/google.js     Google sign-in + free/busy
 src/providers/microsoft.js  Microsoft sign-in, calendar, Teams meetings
 src/admin.js                /admin connect pages
-src/tokens.js               login storage (Upstash Redis on Vercel, else DATA_DIR/tokens.json)
+src/tokens.js               calendar logins (stored via src/store.js)
 views/widget.html           the booking page template
 public/widget.js, .css      the booking UI (vanilla JS, no build step)
 public/embed.js             the snippet websites load
