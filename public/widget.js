@@ -23,6 +23,7 @@
     view: null,         // { y, m } month being shown (m 0-11)
     day: null,          // selected 'YYYY-MM-DD'
     slot: null,         // selected slot
+    manage: qs.get('manage') ? { token: qs.get('manage'), booking: null } : null, // rescheduling / cancelling
   };
 
   // ---- parent-page communication (iframe auto-height, booked event) --------
@@ -153,7 +154,7 @@
         n.type = 'button';
         n.className = 'kb-slot-next';
         n.textContent = 'Next';
-        n.addEventListener('click', goToForm);
+        n.addEventListener('click', state.manage ? goToConfirm : goToForm);
         row.appendChild(n);
       }
       t.addEventListener('click', function () { state.slot = s; renderSlots(); });
@@ -163,7 +164,7 @@
 
   // ---- steps -----------------------------------------------------------------
   function show(step) {
-    ['stepPick', 'stepForm', 'stepDone'].forEach(function (id) { $(id).hidden = id !== step; });
+    ['stepManage', 'stepPick', 'stepForm', 'stepConfirm', 'stepDone'].forEach(function (id) { $(id).hidden = id !== step; });
     $('whenMeta').hidden = step === 'stepPick' || !state.slot;
     if (state.slot) $('whenText').textContent = fmtFull(state.slot);
     sendHeight();
@@ -194,11 +195,10 @@
         message: f.message.value.trim(), website: f.website.value, timezone: state.tz,
       }),
     }).then(function (res) {
-      $('doneWhen').textContent = fmtFull(res);
-      $('doneText').textContent = res.demo
+      showDone("You're booked", fmtFull(res), res.demo
         ? 'Demo mode: no real invitation was sent.'
-        : 'A Microsoft Teams invitation is on its way to ' + email + '. Please accept it to confirm. The join link is in the invitation.';
-      show('stepDone');
+        : 'A Microsoft Teams invitation is on its way to ' + email + '. Please accept it to confirm. The join link is in the invitation.',
+        res.manageUrl, 'Need to reschedule or cancel?');
       post({ type: 'klar-booking:booked', start: res.start, end: res.end });
     }).catch(function (err) {
       $('formError').textContent = err.message;
@@ -209,6 +209,86 @@
     }).then(function () {
       btn.disabled = false;
       btn.textContent = 'Schedule meeting';
+    });
+  }
+
+  function showDone(title, when, text, linkUrl, linkText, cancelled) {
+    $('doneTitle').textContent = title;
+    $('doneWhen').textContent = when;
+    $('doneText').textContent = text;
+    $('doneManage').hidden = !linkUrl;
+    if (linkUrl) { $('manageLink').href = linkUrl; $('manageLink').textContent = linkText; }
+    document.querySelector('.kb-done').classList.toggle('is-cancelled', !!cancelled);
+    document.querySelector('.kb-check path').setAttribute('d', cancelled ? 'M7 7l10 10M17 7L7 17' : 'M5 12.5l4.5 4.5L19 7.5');
+    show('stepDone');
+  }
+
+  // ---- reschedule / cancel (opened from the link in the invitation) ---------
+  function postJson(path, body) {
+    return api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+
+  function startManage() {
+    show('stepManage');
+    $('manageWhen').textContent = 'Loading your booking…';
+    api('/api/booking?token=' + encodeURIComponent(state.manage.token)).then(function (b) {
+      state.manage.booking = b;
+      $('manageWhen').textContent = fmtFull(b);
+      $('manageActions').hidden = false;
+      sendHeight();
+    }).catch(function (e) {
+      $('manageWhen').textContent = '';
+      $('manageError').textContent = e.message;
+    });
+  }
+
+  function goToConfirm() {
+    $('confirmOld').textContent = fmtFull(state.manage.booking);
+    $('confirmNew').textContent = fmtFull(state.slot);
+    $('confirmError').textContent = '';
+    show('stepConfirm');
+  }
+
+  function confirmReschedule() {
+    var btn = $('confirmBtn');
+    btn.disabled = true;
+    btn.textContent = 'Moving…';
+    postJson('/api/reschedule', { token: state.manage.token, start: state.slot.start }).then(function (res) {
+      state.manage.booking = res;
+      showDone('Meeting moved', fmtFull(res), res.demo
+        ? 'Demo mode: no real update was sent.'
+        : 'Microsoft Teams will e-mail you the updated invitation. Please accept it again to confirm. The join link stays the same.',
+        location.href, 'Need to change it again?');
+      post({ type: 'klar-booking:rescheduled', start: res.start, end: res.end });
+    }).catch(function (err) {
+      $('confirmError').textContent = err.message;
+      if (err.status === 409) {
+        state.slot = null;
+        loadAvailability().then(function () { setTimeout(function () { show('stepPick'); }, 1600); });
+      }
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = 'Move my meeting';
+    });
+  }
+
+  function confirmCancel(e) {
+    e.preventDefault();
+    var btn = $('confirmCancelBtn');
+    btn.disabled = true;
+    btn.textContent = 'Cancelling…';
+    $('manageError').textContent = '';
+    postJson('/api/cancel', { token: state.manage.token, reason: $('cancelReason').value.trim() }).then(function (res) {
+      showDone('Meeting cancelled', fmtFull(state.manage.booking), res.demo
+        ? 'Demo mode: no real cancellation was sent.'
+        : "It's been removed from both calendars and you'll get a cancellation e-mail.",
+        location.pathname, 'Book a new time', true);
+      post({ type: 'klar-booking:cancelled' });
+    }).catch(function (err) {
+      $('manageError').textContent = err.message;
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = 'Yes, cancel it';
     });
   }
 
@@ -252,6 +332,16 @@
   $('prevMonth').addEventListener('click', function () { var v = state.view; state.view = v.m === 0 ? { y: v.y - 1, m: 11 } : { y: v.y, m: v.m - 1 }; renderCalendar(); });
   $('nextMonth').addEventListener('click', function () { var v = state.view; state.view = v.m === 11 ? { y: v.y + 1, m: 0 } : { y: v.y, m: v.m + 1 }; renderCalendar(); });
   $('backBtn').addEventListener('click', function () { show('stepPick'); });
+  $('backBtn2').addEventListener('click', function () { show('stepPick'); });
+  $('confirmBtn').addEventListener('click', confirmReschedule);
+  $('rescheduleBtn').addEventListener('click', function () {
+    $('pickTitle').textContent = 'Pick a new time';
+    show('stepPick');
+    loadAvailability();
+  });
+  $('cancelBtn').addEventListener('click', function () { $('manageActions').hidden = true; $('cancelForm').hidden = false; sendHeight(); });
+  $('keepBtn').addEventListener('click', function () { $('cancelForm').hidden = true; $('manageActions').hidden = false; sendHeight(); });
+  $('cancelForm').addEventListener('submit', confirmCancel);
   $('form').addEventListener('submit', submit);
   $('form').addEventListener('input', function (e) { e.target.removeAttribute('aria-invalid'); $('formError').textContent = ''; });
 
@@ -270,5 +360,5 @@
     if (cfg.avatarUrl) { $('avatar').src = cfg.avatarUrl; $('avatar').hidden = false; }
     document.title = cfg.meetingTitle + ' · ' + cfg.hostName;
   }).catch(function () {});
-  loadAvailability();
+  if (state.manage) startManage(); else loadAvailability();
 })();

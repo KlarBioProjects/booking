@@ -5,7 +5,7 @@ const { DateTime } = require('luxon');
 const av = require('../src/availability');
 
 const opts = {
-  timezone: 'Europe/Stockholm', dayStart: '06:00', dayEnd: '21:30', meetingMinutes: 30, slotStepMinutes: 30,
+  timezone: 'Europe/Stockholm', dayStart: '06:00', dayEnd: '21:30', workStart: '09:00', workEnd: '17:00', workHoursWeight: 0.75, meetingMinutes: 30, slotStepMinutes: 30,
   bufferMinutes: 10, minNoticeHours: 12, horizonDays: 30, allowWeekends: false,
   fullyBookedChance: 0.2, slotDropChance: 0.3, maxSlotsPerDay: 6, seed: 'test-seed',
 };
@@ -43,6 +43,19 @@ test('slots stay inside 06:00–21:30 host time, never on weekends, capped per d
   const avg = total / days;
   assert.ok(avg >= 2 && avg <= 6, `avg slots/day ${avg}`);
   assert.ok(empty / days > 0.1 && empty / days < 0.35, `fully booked share ${empty / days}`);
+});
+
+test('most slots fall in working hours, but early and late times still appear', () => {
+  let inWork = 0, outside = 0;
+  let d = DateTime.fromISO('2026-01-01', { zone: opts.timezone });
+  for (let i = 0; i < 365; i++, d = d.plus({ days: 1 })) {
+    for (const m of av.candidateMinutes(d.toISODate(), opts)) {
+      if (m >= 9 * 60 && m + 30 <= 17 * 60) inWork++; else outside++;
+    }
+  }
+  const share = inWork / (inWork + outside);
+  assert.ok(share > 0.7, `working-hours share ${share}`);
+  assert.ok(outside > 0, 'some slots outside working hours');
 });
 
 test('DST change days keep wall-clock times', () => {

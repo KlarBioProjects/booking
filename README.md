@@ -1,20 +1,23 @@
 # Klar booking widget
 
-A self-hosted, Calendly-style booking widget you embed on your website with one HTML snippet.
+A self-hosted, Calendly-style booking widget for [klarbio.com](https://klarbio.com). You embed it on any website with one HTML snippet.
 
-- Visitors pick a date, see open times in **their own time zone**, then enter **name** (required), **e-mail** (required) and an optional **message**.
-- It checks your **Google Calendar** and **two Outlook / Microsoft 365 calendars**. Any time that clashes with an existing event (plus a 10-minute buffer) is never offered.
-- Openings look **random and not too available**. They fall between **06:00 and 21:30 CET**, and each day keeps the same pattern, so refreshing the page doesn't reshuffle it.
-- On booking, a **Microsoft Teams meeting** is created on your chosen Microsoft account and the visitor is invited to it. Microsoft sends them the invitation e-mail with the **Join link** and **Accept / Decline** buttons. When they accept, their reply shows up in your calendar.
+![The booking page: a month calendar with open days highlighted, and the open times for the chosen day](docs/booking-page.png)
+
+- **Visitors** pick a date and see open times in **their own time zone**. They then enter their **name**, **e-mail** and an optional **message**.
+- **Real calendars:** it checks **Google Calendar** and **Outlook / Microsoft 365**. A time that clashes with an existing event, including a 10-minute buffer, is never offered.
+- **Realistic availability:** it doesn't show a wide-open calendar. It offers a believable handful of times, mostly within working hours (09:00–17:00 CET), and occasionally early or late (06:00–21:30).
+- **Teams invitation:** booking creates a **Microsoft Teams meeting** and invites the visitor. Microsoft e-mails them the invitation with the **Join** link and **Accept / Decline** buttons.
+- **Reschedule or cancel:** the invitation and the confirmation screen include a private link. Visitors can use it to move the meeting to another open time or cancel it. Microsoft then sends them the updated invitation or a cancellation.
 
 ```
-your website ──<script src=embed.js>──► iframe /widget ──► /api/availability ─┬─► Google freeBusy
-                                                        └─► /api/book ─────────┼─► Outlook #1 calendarView
-                                                                               └─► Outlook #2 calendarView
-                                                              creates Teams event + invite on TEAMS_ACCOUNT
+your website ──<script src=embed.js>──► iframe ──► /api/availability ──┬─► Google Calendar (free/busy)
+                                                 /api/book             └─► Outlook calendar
+                                                 /api/reschedule, /api/cancel
+                                                        └─► creates / moves / cancels the Teams meeting
 ```
 
-## 1. Try it locally (demo mode, no accounts needed)
+## Try it locally (demo mode, no accounts needed)
 
 ```bash
 npm install
@@ -24,9 +27,13 @@ npm install
 npm run demo
 ```
 
-Open http://localhost:3000 to see the booking page. Demo mode uses fake busy times and doesn't send invitations.
+Open http://localhost:3000. Demo mode uses fake busy times and sends no invitations, but the whole flow works, including reschedule and cancel.
 
-## 2. Embed on your website
+```bash
+npm test
+```
+
+## Embed it on a website
 
 **Inline**, like Calendly's inline embed:
 
@@ -35,111 +42,144 @@ Open http://localhost:3000 to see the booking page. Demo mode uses fake busy tim
 <script src="https://booking-eight-beryl.vercel.app/embed.js" async></script>
 ```
 
-**Popup button**:
+**Popup** from any button or link:
 
 ```html
 <a href="#" data-klar-booking-popup>Book a meeting</a>
 <script src="https://booking-eight-beryl.vercel.app/embed.js" async></script>
 ```
 
-Optional `data-` attributes work on either element: `data-primary="#C84911"`, `data-text`, `data-bg`, `data-name`, `data-email` (prefill) and `data-hide-details="1"`.
-From your own JS you can call `KlarBooking.open()`. To react when someone books, listen for the event:
-`window.addEventListener('klar-booking:booked', e => console.log(e.detail))`.
-The booking page also works as a direct link: `https://booking-eight-beryl.vercel.app/`.
+In Elementor you can add `data-klar-booking-popup|true` as a custom attribute on a Button widget.
 
-## 3. Deploy to Vercel
+- **Optional attributes** work on either element: `data-primary="#C84911"`, `data-text`, `data-bg`, `data-name`, `data-email` (prefill) and `data-hide-details="1"`.
+- **From your own JS:** call `KlarBooking.open()`. To react to bookings, listen with `window.addEventListener('klar-booking:booked', e => console.log(e.detail))`.
+- **Direct link:** the booking page also works on its own at https://booking-eight-beryl.vercel.app/.
 
-1. Put this folder in a GitHub repository.
-2. In Vercel: **Add New… → Project → Import** that repository. Leave every build setting as it is; `vercel.json` handles them.
-3. In the new project, open **Storage → Create → Upstash (Redis)**. Use the free plan and connect it to the project.
-   This is where the app keeps your calendar logins, because Vercel's own disk is read-only.
-4. Open **Settings → Environment Variables** and add the variables from `.env.example`. At minimum:
-   `PUBLIC_URL` (e.g. `https://your-project.vercel.app`), `APP_SECRET`, `ADMIN_TOKEN`, `AVAILABILITY_SEED`,
-   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `TEAMS_ACCOUNT`
-   and `EMBED_ALLOWED_ORIGINS`. Make `APP_SECRET`, `ADMIN_TOKEN` and `AVAILABILITY_SEED` long random strings.
-5. **Deployments → Redeploy** so the variables take effect.
-6. Later you can add a custom domain such as `book.klarbio.com` under **Settings → Domains**. If you do, update `PUBLIC_URL` and the redirect URIs below.
+## How realistic availability works
 
-It also runs on any other Node host (`npm start`, or use the `Dockerfile`). There it stores logins in `DATA_DIR`, which must be on a persistent disk.
+For each day, in Stockholm time:
 
-## 4. Connect Google Calendar (read-only free/busy)
+1. **Weekends are closed.**
+2. **About 20% of weekdays are fully booked** (`FULLY_BOOKED_CHANCE`).
+3. **Other days get 1–3 open windows** of 1–2.5 hours.
+   - About 75% of windows fall inside working hours, `WORK_START`–`WORK_END` (09:00–17:00), set by `WORK_HOURS_WEIGHT`.
+   - The rest can be anywhere from `DAY_START` (06:00) to `DAY_END` (21:30).
+4. **About 30% of the slots in those windows are dropped** (`SLOT_DROP_CHANCE`), and a day shows at most `MAX_SLOTS_PER_DAY` (6).
+5. **Clashes and timing:** any slot that clashes with a real event (± `BUFFER_MINUTES`) is removed. So are slots less than `MIN_NOTICE_HOURS` (12) away or more than `HORIZON_DAYS` (30) ahead.
 
-1. Go to https://console.cloud.google.com, create a project and **enable "Google Calendar API"**.
-2. Open **Google Auth Platform → Branding / Audience**. Choose User type *External* and add yourself.
-   **Then click "Publish app".** While the app is in *Testing*, Google expires the refresh token after 7 days. An unverified app is fine for your own account; you just click through the warning once.
-3. Open **Data access**. Add the scope `https://www.googleapis.com/auth/calendar.freebusy`.
-4. Open **Clients → Create client → Web application**. Add the authorised redirect URI
-   `https://book.klarbio.com/admin/callback/google`.
+The pattern comes from `AVAILABILITY_SEED`, so it's stable: refreshing the page never reshuffles it. Change the seed to get a new pattern.
+
+Safety rules:
+
+- **Fresh check at booking time:** the server checks the slot again against fresh calendar data, and handles bookings one at a time, so two people can't take the same slot.
+- **Fail-safe:** if a calendar can't be read, the widget shows "temporarily unavailable" rather than possibly wrong times.
+- **What blocks time:** Outlook events marked *Busy*, *Tentative* or *Out of office* block time. *Free* and *Working elsewhere* don't.
+
+## How reschedule and cancel work
+
+**No database:** each booking gets a random ID, stored as a hidden property on the Outlook event itself.
+
+**The manage link:** the visitor gets a link (`/?manage=<id>.<signature>`), signed with `APP_SECRET`. A guessed or edited link is rejected.
+
+**Using it:**
+
+- **Reschedule:** the visitor picks a new time from the same availability. The event is moved, and Microsoft sends the updated invitation. The Teams join link stays the same.
+- **Cancel:** the event is cancelled and Microsoft sends the cancellation.
+- **Limit:** a meeting can't be changed once it has started.
+
+## Deploy to Vercel
+
+1. **Import the repository:** in Vercel, choose **Add New… → Project → Import**. Leave the build settings alone; `vercel.json` handles them.
+2. **Add storage:** open **Storage → Create → Upstash (Redis)**, choose the free plan and connect it to the project. This is where the app keeps the calendar logins, because Vercel's own disk is read-only.
+3. **Set environment variables:** open **Settings → Environment Variables** and add the variables from `.env.example`. At minimum, set:
+   - **Addresses and secrets:**
+     - `PUBLIC_URL`, for example `https://your-project.vercel.app`.
+     - `APP_SECRET`, `ADMIN_TOKEN` and `AVAILABILITY_SEED`, each a long random string, for example from `openssl rand -hex 32`.
+   - **Google and Microsoft apps:** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`.
+   - **Allowed sites:** `EMBED_ALLOWED_ORIGINS`, for example `https://klarbio.com,https://www.klarbio.com`.
+4. **Redeploy:** use **Deployments → Redeploy** so the variables take effect. After that, each push to `main` deploys automatically.
+
+It also runs on any other Node 20+ host with `npm start`. There it stores logins in `DATA_DIR`, which must be on a persistent disk.
+
+### Connect Google Calendar (read-only free/busy)
+
+1. Go to https://console.cloud.google.com, create a project and **enable the Google Calendar API**.
+2. Open **Google Auth Platform → Audience**. Choose *External*, then **Publish app**.
+   - While the app is in *Testing*, Google expires the login after 7 days.
+   - An unverified app is fine for your own account; you just click through the warning once.
+3. Open **Data access** and add the scope `https://www.googleapis.com/auth/calendar.freebusy`.
+4. Open **Clients → Create client → Web application**. Add the redirect URI `<PUBLIC_URL>/admin/callback/google`.
 5. Put the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-6. Optional: to check more calendars than your main one, set `GOOGLE_CALENDAR_IDS=primary,other@group.calendar.google.com`.
+6. **Optional:** to check calendars other than your main one, set `GOOGLE_CALENDAR_IDS=primary,other@group.calendar.google.com`.
 
-## 5. Connect both Microsoft accounts (one app registration covers both)
+### Connect Microsoft 365 (busy times and Teams meetings)
 
 1. Go to https://entra.microsoft.com → **App registrations → New registration**.
-   - Supported account types: **"Accounts in any organizational directory and personal Microsoft accounts"**. This lets both accounts sign in, even if they're in different organisations.
-   - Redirect URI: platform **Web**, `https://book.klarbio.com/admin/callback/microsoft`.
-2. Open **Certificates & secrets → New client secret**. Copy the *Value* into `MS_CLIENT_SECRET` and the Application (client) ID into `MS_CLIENT_ID`.
-   ⚠️ Client secrets expire (24 months at most). Put a reminder in your calendar.
-3. Open **API permissions → Microsoft Graph → Delegated**. Add `User.Read`, `Calendars.ReadWrite`, `offline_access`, `openid` and `email`.
-   If your organisation blocks user consent, an admin must click **Grant admin consent**.
-4. Set `TEAMS_ACCOUNT=ms1` or `ms2`, whichever account should own the Teams meetings.
-   It **must be a work/school Microsoft 365 account with a Teams licence**. Personal outlook.com accounts can't create Teams meetings through the API, but they work fine as the busy-check account.
+   - **Supported account types:** "Accounts in any organizational directory and personal Microsoft accounts".
+   - **Redirect URI:** platform **Web**, `<PUBLIC_URL>/admin/callback/microsoft`.
+2. Open **Certificates & secrets → New client secret**.
+   - Copy the *Value* into `MS_CLIENT_SECRET`, and the Application (client) ID into `MS_CLIENT_ID`.
+   - Secrets expire (after 24 months at most), so put a reminder in your calendar.
+3. Open **API permissions → Microsoft Graph → Delegated** and add `User.Read`, `Calendars.ReadWrite`, `offline_access`, `openid` and `email`.
 
-## 6. Connect the accounts
+The account must be a work or school Microsoft 365 account with a Teams licence. Personal outlook.com accounts can't create Teams meetings through the API.
 
-Open `https://book.klarbio.com/admin?token=YOUR_ADMIN_TOKEN`. Click **Connect** for Google, Outlook 1 and Outlook 2, signing in to the right account each time.
-Then click **Test** to see the busy times the app reads from each calendar.
+### Sign in
 
-If any calendar can't be read, the widget shows "temporarily unavailable" instead of possibly-wrong times. This is fail-safe: nobody can book over a meeting just because a calendar hiccupped.
-
-## How the "random" availability works
-
-For each day (in `HOST_TIMEZONE`):
-
-1. Weekends are closed (`ALLOW_WEEKENDS=false`).
-2. About 20% of days are fully booked (`FULLY_BOOKED_CHANCE`).
-3. Other days get 1–3 open windows of 1–2.5 hours, placed anywhere between `DAY_START` (06:00) and `DAY_END` (21:30). A meeting must end by 21:30.
-4. About 30% of slots inside those windows are dropped (`SLOT_DROP_CHANCE`), and there are at most `MAX_SLOTS_PER_DAY` (6).
-5. Any slot that clashes with a real event in Google or either Outlook calendar (± `BUFFER_MINUTES`) is removed. So are slots less than `MIN_NOTICE_HOURS` (12) away or more than `HORIZON_DAYS` (30) ahead.
-
-The pattern comes from `AVAILABILITY_SEED`, so it's stable. Change the seed to reshuffle it.
-At booking time the server checks the slot again against fresh calendar data, and bookings are processed one at a time, so double-booking is prevented.
-
-Outlook events marked *Free* or *Working elsewhere* don't block time. *Busy*, *Tentative* and *Out of office* do.
+1. Open `<PUBLIC_URL>/admin?token=<ADMIN_TOKEN>`.
+2. Click **Connect** for Google and for Outlook, and sign in.
+3. Click **Test** to see the busy times the app can read.
 
 ## Brand colours
 
-The defaults are taken from klarbio.com:
+The defaults match klarbio.com. Override any of them with the `THEME_*` variables.
 
 | Token | Value | Used for |
 |---|---|---|
-| burnt orange | `#C84911` (hover `#A83C0E`) | buttons, selected date, links (same as "Book a discovery call") |
+| burnt orange | `#C84911` (hover `#A83C0E`) | buttons, selected date, links |
 | logo orange | `#FF5E1A` | icons, "today" dot, required-field stars |
 | ink | `#282828` | text |
 | cream | `#FFF8F3` | side panel |
-| fonts | Suranna for headings, Raleway for body, Almarai for labels | same as the site |
-
-To change any of them, set the `THEME_*` variables in `.env`.
+| fonts | Suranna (headings), Raleway (body), Almarai (labels) | same as the site |
 
 ## Project layout
 
 ```
-server.js                 Express app: widget, embed.js, API, admin
-src/config.js             all settings (env vars)
-src/availability.js       random slot generator + calendar conflict filter
-src/providers/google.js   Google OAuth + freeBusy
-src/providers/microsoft.js Microsoft OAuth, calendarView, Teams event creation
-src/admin.js              /admin connect pages
-src/tokens.js             login storage (Upstash Redis on Vercel, else DATA_DIR/tokens.json)
-views/widget.html         the booking page template
-public/widget.*           the booking UI's script and styles (vanilla JS, no build step)
-api/index.js + vercel.json  Vercel entry point
-public/embed.js           the snippet your website loads
-test/                     node --test unit tests  (npm test)
+server.js                   Express app: booking page, embed.js, API, admin
+src/config.js               all settings (environment variables)
+src/availability.js         realistic availability + calendar conflict filter
+src/bookings.js             create / find / reschedule / cancel, signed manage links
+src/providers/google.js     Google sign-in + free/busy
+src/providers/microsoft.js  Microsoft sign-in, calendar, Teams meetings
+src/admin.js                /admin connect pages
+src/tokens.js               login storage (Upstash Redis on Vercel, else DATA_DIR/tokens.json)
+views/widget.html           the booking page template
+public/widget.js, .css      the booking UI (vanilla JS, no build step)
+public/embed.js             the snippet websites load
+api/index.js, vercel.json   Vercel entry point
+test/                       unit tests and a demo-mode end-to-end test (npm test)
 ```
 
 ## Limits worth knowing
 
-- Outlook: only each account's **default calendar** is checked. Google: the IDs in `GOOGLE_CALENDAR_IDS`.
-- The rate limits (8 bookings per IP per hour) are kept in memory. Run a single instance.
-- Bookers can't cancel or reschedule from the widget. They decline the Teams invite, or reply to it, and you see that in Outlook.
+- **Calendars checked:** in Outlook, only the account's default calendar. In Google, the calendars listed in `GOOGLE_CALENDAR_IDS`.
+- **Rate limits** (for example, 8 bookings per visitor per hour) are kept in memory per server instance. That's enough to stop casual abuse, but they aren't a hard guarantee on Vercel.
+
+## How I built this with Claude
+
+I built this with [Claude Code](https://claude.com/claude-code), Anthropic's coding agent, in a series of conversations. My part was knowing what I wanted, making decisions and testing it; Claude wrote the code. Roughly, it went like this:
+
+1. **The brief.** I described the outcome in plain language:
+   - a Calendly-like widget I could embed on klarbio.com
+   - availability read from my Google and Outlook calendars
+   - times that don't look too available, between 06:00 and 21:30 CET
+   - a Teams invite for the visitor
+   - colours that match the site
+
+   Claude read klarbio.com to get the brand colours and fonts. It then wrote the server, the booking UI, the embed script and tests, and ran it in demo mode to show me screenshots.
+2. **Picking a host.** A friend had a booking page on Vercel, so Claude looked at how theirs worked and set this up the same way. It suggested Upstash Redis for storing the calendar logins, because Vercel's disk is read-only.
+3. **The fiddly part was accounts, not code.** Creating the Google Cloud and Microsoft Entra apps, publishing the Google consent screen and adding environment variables in Vercel took the most back-and-forth. Claude walked me through each screen, and when I got stuck it read the error messages and told me what to fix.
+4. **Testing for real.** I booked a test meeting, checked that the Teams invite arrived and that events in my calendars blocked those times. Then I asked for changes: more openings in normal working hours, and a way for people to reschedule or cancel.
+5. **Keeping it safe.** I never pasted secrets into the chat. Keys went into Vercel directly or through secure forms. The repository holds no credentials.
+
+What I took away: describe the outcome and the constraints, let it build a working version you can click through early, and test with real accounts as soon as you can.

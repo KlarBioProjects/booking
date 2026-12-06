@@ -4,11 +4,8 @@ const config = require('../config');
 const tokens = require('../tokens');
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-// Busy-only accounts need read access; the Teams organiser account needs write.
-const scopesFor = (key) => [
-  'offline_access', 'openid', 'email', 'User.Read',
-  key === config.microsoft.teamsAccount ? 'Calendars.ReadWrite' : 'Calendars.Read',
-];
+// Read busy times, and create / move / cancel the Teams meetings.
+const scopesFor = () => ['offline_access', 'openid', 'email', 'User.Read', 'Calendars.ReadWrite'];
 const BLOCKING = new Set(['busy', 'tentative', 'oof', 'unknown']);
 const access = {}; // key -> { token, expires }
 
@@ -110,19 +107,23 @@ async function getBusy(key, timeMin, timeMax) {
   return busy;
 }
 
+// Hidden property on each booked event holding its booking ID (see src/bookings.js).
+const BOOKING_PROP = 'String {1f496fcc-f5f3-4777-a852-aace75801cac} Name KlarBookingId';
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
  * Creates a Teams meeting on the organiser's calendar and invites the booker.
  * Microsoft sends the invitation e-mail (with Join link + Accept/Decline) automatically.
  */
-async function createTeamsMeeting({ start, end, name, email, message }) {
+async function createTeamsMeeting({ start, end, name, email, message, bookingId, manageUrl }) {
   const key = config.microsoft.teamsAccount;
   const bodyHtml = [
     `<p>Hi ${esc(name)},</p>`,
     `<p>Thanks for booking a ${esc(config.host.meetingTitle.toLowerCase())} with ${esc(config.host.name)}. `,
     'Please <b>accept this invitation</b> to confirm. The Microsoft Teams join link is below.</p>',
     message ? `<p><b>Your message:</b><br>${esc(message).replace(/\n/g, '<br>')}</p>` : '',
+    manageUrl ? `<p>Need a different time? <a href="${esc(manageUrl)}">Reschedule or cancel</a>.</p>` : '',
   ].join('');
   const ev = await graph(key, '/me/events', {
     method: 'POST',
@@ -139,10 +140,48 @@ async function createTeamsMeeting({ start, end, name, email, message }) {
       showAs: 'busy',
       isReminderOn: true,
       reminderMinutesBeforeStart: 15,
-      transactionId: crypto.randomUUID(),
+      transactionId: bookingId || crypto.randomUUID(),
+      ...(bookingId && { singleValueExtendedProperties: [{ id: BOOKING_PROP, value: bookingId }] }),
     }),
   });
   return { id: ev.id, joinUrl: ev.onlineMeeting && ev.onlineMeeting.joinUrl, webLink: ev.webLink };
 }
 
-module.exports = { accountKeys, isConfigured, authUrl, exchangeCode, getBusy, createTeamsMeeting };
+/** Finds a booked event by its booking ID. Null if it doesn't exist (e.g. it was cancelled). */
+async function findBooking(bookingId) {
+  const key = config.microsoft.teamsAccount;
+  const q = new URLSearchParams({
+    $filter: `singleValueExtendedProperties/Any(ep: ep/id eq '${BOOKING_PROP}' and ep/value eq '${bookingId}')`,
+    $select: 'id,start,end,attendees,isCancelled',
+    $top: '1',
+  });
+  const page = await graph(key, `/me/events?${q}`);
+  const ev = (page.value || [])[0];
+  if (!ev || ev.isCancelled) return null;
+  const guest = ((ev.attendees || [])[0] || {}).emailAddress || {};
+  return { eventId: ev.id, start: utc(ev.start.dateTime), end: utc(ev.end.dateTime), name: guest.name || '', email: guest.address || '' };
+}
+
+/** Moves a meeting. Microsoft e-mails the attendee the updated invitation. */
+async function moveMeeting(eventId, start, end) {
+  await graph(config.microsoft.teamsAccount, `/me/events/${encodeURIComponent(eventId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      start: { dateTime: start.toISOString().replace('Z', ''), timeZone: 'UTC' },
+      end: { dateTime: end.toISOString().replace('Z', ''), timeZone: 'UTC' },
+    }),
+  });
+}
+
+/** Cancels a meeting. Microsoft e-mails the attendee a cancellation and removes it from both calendars. */
+async function cancelMeeting(eventId, reason) {
+  await graph(config.microsoft.teamsAccount, `/me/events/${encodeURIComponent(eventId)}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ comment: reason || 'The booker cancelled this meeting.' }),
+  });
+}
+
+module.exports = {
+  accountKeys, isConfigured, authUrl, exchangeCode, getBusy,
+  createTeamsMeeting, findBooking, moveMeeting, cancelMeeting,
+};

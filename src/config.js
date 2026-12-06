@@ -21,7 +21,7 @@ const config = {
   publicUrl: str('PUBLIC_URL', `http://localhost:${port}`).replace(/\/$/, ''),
   demoMode: bool('DEMO_MODE', false),
   adminToken: str('ADMIN_TOKEN'),
-  // Used to sign OAuth state and to seed the "random" availability pattern.
+  // Signs OAuth state and booking links; also the fallback availability seed.
   appSecret: str('APP_SECRET', 'change-me-in-production'),
   dataDir: str('DATA_DIR', path.join(__dirname, '..', 'data')),
 
@@ -43,7 +43,10 @@ const config = {
     minNoticeHours: num('MIN_NOTICE_HOURS', 12),
     horizonDays: num('HORIZON_DAYS', 30),
     allowWeekends: bool('ALLOW_WEEKENDS', false),
-    // "Look busy" knobs — see README.
+    // Realistic availability — see README.
+    workStart: str('WORK_START', '09:00'),
+    workEnd: str('WORK_END', '17:00'),
+    workHoursWeight: num('WORK_HOURS_WEIGHT', 0.75), // share of open windows inside working hours
     fullyBookedChance: num('FULLY_BOOKED_CHANCE', 0.2),
     slotDropChance: num('SLOT_DROP_CHANCE', 0.3),
     maxSlotsPerDay: num('MAX_SLOTS_PER_DAY', 6),
@@ -61,13 +64,10 @@ const config = {
     clientId: str('MS_CLIENT_ID'),
     clientSecret: str('MS_CLIENT_SECRET'),
     tenant: str('MS_TENANT', 'common'),
-    // MS_ACCOUNTS: how many Outlook accounts to use (1 or 2).
-    accounts: [
-      { key: 'ms1', label: str('MS1_LABEL', 'Outlook'), refreshToken: str('MS1_REFRESH_TOKEN') },
-      { key: 'ms2', label: str('MS2_LABEL', 'Outlook account 2'), refreshToken: str('MS2_REFRESH_TOKEN') },
-    ].slice(0, Math.min(2, Math.max(1, num('MS_ACCOUNTS', 1)))),
-    // Which Microsoft account organises the Teams meeting (ms1 or ms2).
-    teamsAccount: str('TEAMS_ACCOUNT', 'ms1'),
+    // One Outlook / Microsoft 365 account: its calendar is checked for busy
+    // times and it organises the Teams meetings.
+    accounts: [{ key: 'ms1', label: str('MS1_LABEL', 'Outlook'), refreshToken: str('MS1_REFRESH_TOKEN') }],
+    teamsAccount: 'ms1',
   },
 
   // Brand colours & fonts, taken from klarbio.com.

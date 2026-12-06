@@ -25,9 +25,30 @@
     </aside>
 
     <main class="kb-main">
+      <!-- Manage an existing booking (opened from the link in the invitation) -->
+      <section id="stepManage" hidden>
+        <h2 class="kb-h2">Your booking</h2>
+        <p class="kb-done-when" id="manageWhen"></p>
+        <div class="kb-actions" id="manageActions" hidden>
+          <button class="kb-primary" id="rescheduleBtn" type="button">Reschedule</button>
+          <button class="kb-secondary" id="cancelBtn" type="button">Cancel meeting</button>
+        </div>
+        <form id="cancelForm" class="kb-stack" hidden>
+          <label class="kb-field">
+            <span>Reason for cancelling <small>(optional)</small></span>
+            <textarea id="cancelReason" rows="3" maxlength="500"></textarea>
+          </label>
+          <div class="kb-actions">
+            <button class="kb-primary" id="confirmCancelBtn" type="submit">Yes, cancel it</button>
+            <button class="kb-secondary" id="keepBtn" type="button">Keep the meeting</button>
+          </div>
+        </form>
+        <p class="kb-error" id="manageError" role="alert"></p>
+      </section>
+
       <!-- Step 1: date + time -->
       <section id="stepPick">
-        <h2 class="kb-h2">Select a date &amp; time</h2>
+        <h2 class="kb-h2" id="pickTitle">Select a date &amp; time</h2>
         <div class="kb-pick">
           <div class="kb-cal">
             <div class="kb-cal-head">
@@ -73,13 +94,24 @@
         </form>
       </section>
 
+      <!-- Step 2 when rescheduling: confirm the new time -->
+      <section id="stepConfirm" hidden>
+        <button class="kb-back" id="backBtn2" type="button">‹ Back</button>
+        <h2 class="kb-h2">Confirm the new time</h2>
+        <p class="kb-muted">Was: <span id="confirmOld"></span></p>
+        <p class="kb-done-when">New: <span id="confirmNew"></span></p>
+        <p class="kb-error" id="confirmError" role="alert"></p>
+        <button class="kb-primary" id="confirmBtn" type="button">Move my meeting</button>
+      </section>
+
       <!-- Step 3: done -->
       <section id="stepDone" hidden>
         <div class="kb-done">
           <div class="kb-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-          <h2 class="kb-h2">You're booked</h2>
+          <h2 class="kb-h2" id="doneTitle">You're booked</h2>
           <p id="doneWhen" class="kb-done-when"></p>
           <p id="doneText"></p>
+          <p id="doneManage" hidden><a id="manageLink" target="_blank" rel="noopener">Need to reschedule or cancel?</a></p>
         </div>
       </section>
     </main>

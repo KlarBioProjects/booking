@@ -106,6 +106,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .kb-primary:hover { background: var(--brand-hover); }
 .kb-primary:disabled { opacity: .6; cursor: progress; }
+.kb-secondary {
+  padding: 13px 22px; border: 1px solid var(--brand); border-radius: var(--btn-radius);
+  background: var(--bg); color: var(--brand); font-weight: 700; cursor: pointer;
+}
+.kb-secondary:hover { background: var(--brand-tint); }
+.kb-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 16px; }
+.kb-stack { display: grid; gap: 12px; max-width: 460px; }
+.kb-muted { color: var(--muted); margin: 0 0 6px; }
+#stepConfirm .kb-done-when { margin: 0 0 18px; }
+.kb-done a { color: var(--brand); font-weight: 600; }
+.kb-done.is-cancelled .kb-check { background: var(--muted); }
+.kb-done.is-cancelled .kb-done-when { color: var(--muted); text-decoration: line-through; }
 button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* done */

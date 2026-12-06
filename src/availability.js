@@ -6,13 +6,15 @@ const google = require('./providers/google');
 const microsoft = require('./providers/microsoft');
 
 // ---------------------------------------------------------------------------
-// 1. "Random" availability
+// 1. Realistic availability
 //
-// Each day gets a deterministic pseudo-random pattern derived from a secret seed
-// and the date, so the same day always shows the same openings (refreshing the
-// page doesn't reshuffle slots, which would look fake). A day gets 1–3 open
-// "windows" somewhere between DAY_START and DAY_END, some slots inside those
-// windows are dropped, and some days are fully booked.
+// A calendar that is wide open looks odd, so the widget offers a believable
+// subset of times. Each day gets a deterministic pattern derived from a secret
+// seed and the date, so the same day always shows the same openings (refreshing
+// the page doesn't reshuffle them). A day gets 1–3 open "windows", most of them
+// inside normal working hours (WORK_START–WORK_END) and the rest anywhere between
+// DAY_START and DAY_END. Some slots inside those windows are dropped, and some
+// days are fully booked.
 // ---------------------------------------------------------------------------
 
 function seededRandom(seed) {
@@ -44,14 +46,22 @@ function candidateMinutes(dateISO, opts = config.availability) {
   const step = opts.slotStepMinutes;
   const dur = opts.meetingMinutes;
 
+  // Working hours, clamped to the bookable day.
+  const workStart = Math.max(startMin, toMinutes(opts.workStart || opts.dayStart));
+  const workEnd = Math.min(endMin, toMinutes(opts.workEnd || opts.dayEnd));
+  const workWeight = opts.workHoursWeight ?? 0;
+
   const r = rng();
   const windows = r < 0.3 ? 1 : r < 0.8 ? 2 : 3;
   const open = new Set();
   for (let i = 0; i < windows; i++) {
     const len = Math.max(dur, randInt(rng, Math.ceil(60 / step), Math.ceil(150 / step)) * step);
-    const latest = endMin - len;
-    if (latest < startMin) continue;
-    const s = startMin + randInt(rng, 0, Math.floor((latest - startMin) / step)) * step;
+    // Most windows go inside working hours; the rest anywhere in the day.
+    const inWork = rng() < workWeight && workEnd - workStart >= len;
+    const lo = inWork ? workStart : startMin;
+    const hi = (inWork ? workEnd : endMin) - len;
+    if (hi < lo) continue;
+    const s = lo + randInt(rng, 0, Math.floor((hi - lo) / step)) * step;
     for (let m = s; m + dur <= s + len; m += step) open.add(m);
   }
 
@@ -88,7 +98,7 @@ function candidateRange(now = new Date(), opts = config.availability) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Real calendar conflicts (Google + both Outlook accounts)
+// 2. Real calendar conflicts (Google + Outlook)
 // ---------------------------------------------------------------------------
 
 let busyCache = { at: 0, data: null };

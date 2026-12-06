@@ -4,7 +4,7 @@ const path = require('path');
 const express = require('express');
 const config = require('./src/config');
 const availability = require('./src/availability');
-const microsoft = require('./src/providers/microsoft');
+const bookings = require('./src/bookings');
 const admin = require('./src/admin');
 const tokens = require('./src/tokens');
 
@@ -117,19 +117,82 @@ app.post('/api/book', rateLimit({ windowMs: 60 * 60e3, max: 8 }), async (req, re
       const check = await availability.checkSlot(start);
       if (!check.ok) return { status: 409, json: { error: 'Sorry, that time was just taken. Please pick another slot.' } };
       const { slot } = check;
-      let meeting = { joinUrl: null };
-      if (config.demoMode) {
-        console.log(`[demo] would book ${slot.start.toISOString()} for ${name} <${email}>`);
-      } else {
-        meeting = await microsoft.createTeamsMeeting({ start: slot.start, end: slot.end, name, email, message });
-      }
+      const booking = await bookings.create({ start: slot.start, end: slot.end, name, email, message });
       availability.invalidateBusyCache();
-      return { status: 200, json: { ok: true, start: slot.start.toISOString(), end: slot.end.toISOString(), joinUrl: meeting.joinUrl || null, demo: config.demoMode } };
+      return {
+        status: 200,
+        json: {
+          ok: true, start: slot.start.toISOString(), end: slot.end.toISOString(),
+          joinUrl: booking.joinUrl, manageUrl: booking.manageUrl, demo: config.demoMode,
+        },
+      };
     });
     res.status(result.status).json(result.json);
   } catch (e) {
     console.error('[book]', e.message);
     res.status(502).json({ error: 'We could not create the meeting right now. Please try again in a minute.' });
+  }
+});
+
+// --- Reschedule / cancel (from the private link in the invitation) -----------
+const manageLimit = rateLimit({ windowMs: 60 * 60e3, max: 30 });
+const NOT_FOUND = { error: 'We could not find this booking. It may already have been cancelled.' };
+
+async function loadBooking(token) {
+  const id = bookings.verifyToken(token);
+  if (!id) return { status: 404, json: NOT_FOUND };
+  const booking = await bookings.find(id);
+  if (!booking) return { status: 404, json: NOT_FOUND };
+  if (booking.start.getTime() <= Date.now()) {
+    return { status: 410, json: { error: 'This meeting has already started, so it can no longer be changed.' } };
+  }
+  return { booking };
+}
+
+const bookingJson = (b) => ({ start: b.start.toISOString(), end: b.end.toISOString(), name: b.name });
+
+app.get('/api/booking', manageLimit, async (req, res) => {
+  try {
+    const { booking, status, json } = await loadBooking(req.query.token);
+    if (!booking) return res.status(status).json(json);
+    res.set('Cache-Control', 'no-store').json(bookingJson(booking));
+  } catch (e) {
+    console.error('[booking]', e.message);
+    res.status(502).json({ error: 'We could not load your booking right now. Please try again in a minute.' });
+  }
+});
+
+app.post('/api/reschedule', manageLimit, async (req, res) => {
+  const body = req.body || {};
+  try {
+    const result = await withLock(async () => {
+      const { booking, status, json } = await loadBooking(body.token);
+      if (!booking) return { status, json };
+      const check = await availability.checkSlot(String(body.start || ''));
+      if (!check.ok) return { status: 409, json: { error: 'Sorry, that time was just taken. Please pick another slot.' } };
+      await bookings.reschedule(booking, check.slot.start, check.slot.end);
+      availability.invalidateBusyCache();
+      return { status: 200, json: { ok: true, ...bookingJson({ ...booking, ...check.slot }), demo: config.demoMode } };
+    });
+    res.status(result.status).json(result.json);
+  } catch (e) {
+    console.error('[reschedule]', e.message);
+    res.status(502).json({ error: 'We could not move the meeting right now. Please try again in a minute.' });
+  }
+});
+
+app.post('/api/cancel', manageLimit, async (req, res) => {
+  const body = req.body || {};
+  const reason = String(body.reason || '').trim().slice(0, 500);
+  try {
+    const { booking, status, json } = await loadBooking(body.token);
+    if (!booking) return res.status(status).json(json);
+    await bookings.cancel(booking, reason);
+    availability.invalidateBusyCache();
+    res.json({ ok: true, demo: config.demoMode });
+  } catch (e) {
+    console.error('[cancel]', e.message);
+    res.status(502).json({ error: 'We could not cancel the meeting right now. Please try again in a minute.' });
   }
 });
 
