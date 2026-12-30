@@ -34,6 +34,13 @@ const config = {
     notifyEmail: str('NOTIFY_EMAIL'),
   },
 
+  // The /contact page: a short contact form before the calendar.
+  contactForm: {
+    companyTypes: list('CONTACT_COMPANY_TYPES', 'TechBio / AI x Bio,Life science tools,HealthTech / MedTech,Biotech or pharma,Deep tech,Investor,Other'),
+    sources: list('CONTACT_SOURCES', 'LinkedIn,Search engine,Referral or word of mouth,Event or conference,KlarBio blog or ebook,Other'),
+    privacyUrl: str('PRIVACY_URL', 'https://klarbio.com/privacy-policy/'),
+  },
+
   availability: {
     timezone: str('HOST_TIMEZONE', 'Europe/Stockholm'), // CET/CEST
     timezoneLabel: str('HOST_TIMEZONE_LABEL', 'CET'),

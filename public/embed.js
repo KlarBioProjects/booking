@@ -22,7 +22,7 @@
 
   var script = document.currentScript;
   var origin = script ? new URL(script.src).origin : '';
-  var ATTRS = { primary: 'primary', primaryText: 'primary_text', text: 'text', bg: 'bg', name: 'name', email: 'email', hideDetails: 'hide_details' };
+  var ATTRS = { primary: 'primary', primaryText: 'primary_text', text: 'text', bg: 'bg', name: 'name', email: 'email', hideDetails: 'hide_details', flow: 'flow' };
 
   function widgetUrl(opts) {
     var u = new URL(origin + '/widget');

@@ -52,6 +52,13 @@ npm test
 
 In Elementor you can add `data-klar-booking-popup|true` as a custom attribute on a Button widget.
 
+**With a contact form first:** add `data-flow="contact"` to either snippet. Visitors then fill in their details (company, role, what they want to talk about, and a consent tick) before choosing a time. The same page is at https://booking.klarbio.com/contact. The extra answers appear in the meeting invite and in your notification e-mail. To change the drop-down choices, set `CONTACT_COMPANY_TYPES` and `CONTACT_SOURCES` (comma-separated).
+
+```html
+<div class="klar-booking-inline" data-flow="contact" style="min-width:320px;height:900px;"></div>
+<script src="https://booking.klarbio.com/embed.js" async></script>
+```
+
 - **Optional attributes** work on either element: `data-primary="#C84911"`, `data-text`, `data-bg`, `data-name`, `data-email` (prefill) and `data-hide-details="1"`.
 - **From your own JS:** call `KlarBooking.open()`. To react to bookings, listen with `window.addEventListener('klar-booking:booked', e => console.log(e.detail))`.
 - **Direct link:** the booking page also works on its own at https://booking-eight-beryl.vercel.app/.

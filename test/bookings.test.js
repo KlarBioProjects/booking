@@ -51,3 +51,26 @@ test('book, look up, reschedule and cancel a meeting', async (t) => {
   assert.strictEqual((await post('/api/cancel', { token })).status, 404);
   assert.strictEqual((await post('/api/reschedule', { token: 'forged.token', start: slots[1].start })).status, 404);
 });
+
+test('the /contact flow requires company, company type, topic and consent', async (t) => {
+  const server = app.listen(0);
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body) => fetch(`${base}/api/book`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  const page = await (await fetch(`${base}/contact`)).text();
+  assert.ok(page.includes('data-flow="contact"') && page.includes('id="contactForm"'));
+  assert.ok((await (await fetch(`${base}/`)).text()).includes('data-flow="basic"'), 'main page unchanged');
+
+  const { slots } = await (await fetch(`${base}/api/availability`)).json();
+  const full = {
+    flow: 'contact', start: slots[2].start, name: 'Grace Hopper', email: 'grace@example.com',
+    company: 'Example Bio', companyType: 'Biotech or pharma', message: 'Go-to-market for our assay', consent: true,
+  };
+  for (const missing of ['company', 'companyType', 'message', 'consent']) {
+    const res = await post({ ...full, [missing]: missing === 'consent' ? false : '' });
+    assert.strictEqual(res.status, 400, `rejects missing ${missing}`);
+  }
+  const ok = await (await post(full)).json();
+  assert.ok(ok.ok && ok.manageUrl);
+});

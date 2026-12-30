@@ -151,6 +151,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .kb-done.is-cancelled .kb-done-when { color: var(--muted); text-decoration: line-through; }
 button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
+/* /contact form */
+.kb-step { margin: 0 0 6px; color: var(--brand); font-family: var(--font-label); font-weight: 700; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+.kb-contact { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+.kb-contact .kb-wide { grid-column: 1 / -1; }
+.kb-contact .kb-primary { grid-column: 1 / -1; }
+.kb-field select {
+  padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-weight: 400;
+}
+.kb-field select:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: var(--brand); }
+.kb-field [aria-invalid="true"] { border-color: #B3261E; }
+.kb-check-field { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.kb-check-field input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--brand); flex: none; }
+.kb-check-field b { color: var(--accent); }
+.kb-check-field small { display: block; color: var(--muted); }
+.kb-check-field a { color: var(--brand); }
+.kb-check-field.is-invalid span { color: #B3261E; }
+
 /* done */
 .kb-done { text-align: center; max-width: 420px; margin: 40px auto 0; }
 .kb-check { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 50%; background: var(--brand); display: grid; place-items: center; }
@@ -177,4 +194,5 @@ button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   .kb-cal { max-width: none; width: 100%; }
   .kb-slots { width: 100%; }
   .kb-slot-list { max-height: none; }
+  .kb-contact { grid-template-columns: 1fr; }
 }

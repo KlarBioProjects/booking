@@ -133,19 +133,20 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
  * Creates a Teams meeting on the organiser's calendar and invites the booker.
  * Microsoft sends the invitation e-mail (with Join link + Accept/Decline) automatically.
  */
-async function createTeamsMeeting({ start, end, name, email, message, bookingId, manageUrl }) {
+async function createTeamsMeeting({ start, end, name, email, message, bookingId, manageUrl, company, rows = [] }) {
   const key = config.microsoft.teamsAccount;
   const bodyHtml = [
     `<p>Hi ${esc(name)},</p>`,
     `<p>Thanks for booking a ${esc(config.host.meetingTitle.toLowerCase())} with ${esc(config.host.name)}. `,
     'Please <b>accept this invitation</b> to confirm. The Microsoft Teams join link is below.</p>',
+    rows.length ? `<p>${rows.map(([k, v]) => `<b>${esc(k)}:</b> ${esc(v)}`).join('<br>')}</p>` : '',
     message ? `<p><b>Your message:</b><br>${esc(message).replace(/\n/g, '<br>')}</p>` : '',
     manageUrl ? `<p>Need a different time? <a href="${esc(manageUrl)}">Reschedule or cancel</a>.</p>` : '',
   ].join('');
   const ev = await graph(key, '/me/events', {
     method: 'POST',
     body: JSON.stringify({
-      subject: `${config.host.meetingTitle}: ${name} & ${config.host.name}`,
+      subject: `${config.host.meetingTitle}: ${name}${company ? ` (${company})` : ''} & ${config.host.name}`,
       body: { contentType: 'HTML', content: bodyHtml },
       start: { dateTime: start.toISOString().replace('Z', ''), timeZone: 'UTC' },
       end: { dateTime: end.toISOString().replace('Z', ''), timeZone: 'UTC' },

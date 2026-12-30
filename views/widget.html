@@ -60,8 +60,58 @@
         <p class="kb-error" id="manageError" role="alert"></p>
       </section>
 
+      <!-- /contact only — Step 1: contact form -->
+      <section id="stepContact" hidden>
+        <p class="kb-step">Step 1 of 2</p>
+        <h2 class="kb-h2">Tell us a little about you</h2>
+        <form id="contactForm" class="kb-contact" novalidate>
+          <label class="kb-field">
+            <span>Full name <b aria-hidden="true">*</b></span>
+            <input name="name" autocomplete="name" required maxlength="100">
+          </label>
+          <label class="kb-field">
+            <span>Work e-mail <b aria-hidden="true">*</b></span>
+            <input name="email" type="email" autocomplete="email" required maxlength="254">
+          </label>
+          <label class="kb-field">
+            <span>Phone <small>(optional)</small></span>
+            <input name="phone" type="tel" autocomplete="tel" maxlength="40">
+          </label>
+          <label class="kb-field">
+            <span>Company name <b aria-hidden="true">*</b></span>
+            <input name="company" autocomplete="organization" required maxlength="150">
+          </label>
+          <label class="kb-field">
+            <span>Your role <small>(optional)</small></span>
+            <input name="role" autocomplete="organization-title" maxlength="100" placeholder="e.g. CEO, VP Business Development">
+          </label>
+          <label class="kb-field">
+            <span>Which best describes your company? <b aria-hidden="true">*</b></span>
+            <select name="companyType" id="companyType" required><option value="">Select one</option></select>
+          </label>
+          <label class="kb-field kb-wide">
+            <span>What would you like to talk about? <b aria-hidden="true">*</b></span>
+            <textarea name="message" rows="4" required maxlength="2000" placeholder="A sentence or two is plenty"></textarea>
+          </label>
+          <label class="kb-field kb-wide">
+            <span>How did you hear about KlarBio? <small>(optional)</small></span>
+            <select name="source" id="source"><option value="">Select one</option></select>
+          </label>
+          <label class="kb-check-field kb-wide">
+            <input type="checkbox" name="consent" required>
+            <span>I agree to be contacted by KlarBio about my enquiry. <b aria-hidden="true">*</b>
+              <small>See our <a id="privacyLink" href="https://klarbio.com/privacy-policy/" target="_blank" rel="noopener">privacy policy</a>.</small></span>
+          </label>
+          <label class="kb-hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+          <p class="kb-error kb-wide" id="contactError" role="alert"></p>
+          <button class="kb-primary" type="submit">Next: choose a time</button>
+        </form>
+      </section>
+
       <!-- Step 1: date + time -->
       <section id="stepPick">
+        <button class="kb-back" id="backToContact" type="button" hidden>‹ Back to your details</button>
+        <p class="kb-step" id="pickStep" hidden>Step 2 of 2</p>
         <h2 class="kb-h2" id="pickTitle">Select a date &amp; time</h2>
         <div class="kb-pick">
           <div class="kb-cal">
@@ -106,6 +156,16 @@
           <p class="kb-error" id="formError" role="alert"></p>
           <button class="kb-primary" id="submitBtn" type="submit">Schedule meeting</button>
         </form>
+      </section>
+
+      <!-- /contact only — confirm the booking -->
+      <section id="stepReview" hidden>
+        <button class="kb-back" id="backBtn3" type="button">‹ Back</button>
+        <h2 class="kb-h2">Confirm your booking</h2>
+        <p class="kb-done-when" id="reviewWhen"></p>
+        <p class="kb-muted" id="reviewWho"></p>
+        <p class="kb-error" id="reviewError" role="alert"></p>
+        <button class="kb-primary" id="reviewBtn" type="button">Schedule meeting</button>
       </section>
 
       <!-- Step 2 when rescheduling: confirm the new time -->

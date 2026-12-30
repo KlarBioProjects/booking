@@ -32,6 +32,11 @@ function verifyToken(token) {
 // ---------------------------------------------------------------------------
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Labels for the /contact form's extra fields, in display order.
+const DETAIL_LABELS = { company: 'Company', role: 'Role', companyType: 'Company type', phone: 'Phone', source: 'Heard about us via' };
+const detailRows = (details) => Object.entries(DETAIL_LABELS)
+  .filter(([k]) => details && details[k]).map(([k, label]) => [label, details[k]]);
+
 function when(start, end) {
   const z = config.availability.timezone;
   const s = DateTime.fromJSDate(start, { zone: z });
@@ -42,12 +47,15 @@ function when(start, end) {
 async function notifyHost(kind, b) {
   const to = config.host.notifyEmail || tokens.email(config.microsoft.teamsAccount);
   const titles = { booked: 'New booking', moved: 'Booking moved', cancelled: 'Booking cancelled' };
-  const subject = `${titles[kind]}: ${b.name} · ${when(b.start, b.end)}`;
+  const who = b.details && b.details.company ? `${b.name} (${b.details.company})` : b.name;
+  const subject = `${titles[kind]}: ${who} · ${when(b.start, b.end)}`;
   const rows = [
     ['Who', `${esc(b.name)} &lt;<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>&gt;`],
     [kind === 'moved' ? 'New time' : 'When', esc(when(b.start, b.end))],
     kind === 'moved' && b.previous && ['Was', esc(when(b.previous.start, b.previous.end))],
+    ...detailRows(b.details).map(([k, v]) => [k, esc(v)]),
     b.message && ['Message', esc(b.message).replace(/\n/g, '<br>')],
+    b.details && ['Consent', `Agreed to be contacted by ${esc(config.host.name)} (${esc(new Date().toISOString().slice(0, 16).replace('T', ' '))} UTC)`],
     b.reason && ['Reason', esc(b.reason).replace(/\n/g, '<br>')],
     b.joinUrl && ['Teams', `<a href="${esc(b.joinUrl)}">Join link</a>`],
   ].filter(Boolean);
@@ -66,7 +74,7 @@ async function notifyHost(kind, b) {
 // Demo mode keeps bookings in memory so the whole flow can be tried locally.
 const demo = new Map();
 
-async function create({ start, end, name, email, message }) {
+async function create({ start, end, name, email, message, details = null }) {
   const id = crypto.randomUUID();
   const url = manageUrl(id);
   let joinUrl = null;
@@ -74,9 +82,11 @@ async function create({ start, end, name, email, message }) {
     demo.set(id, { start, end, name, email });
     console.log(`[demo] booked ${start.toISOString()} for ${name} <${email}>`);
   } else {
-    ({ joinUrl } = await microsoft.createTeamsMeeting({ start, end, name, email, message, bookingId: id, manageUrl: url }));
+    ({ joinUrl } = await microsoft.createTeamsMeeting({
+      start, end, name, email, message, bookingId: id, manageUrl: url, company: details && details.company, rows: detailRows(details),
+    }));
   }
-  await notifyHost('booked', { start, end, name, email, message, joinUrl });
+  await notifyHost('booked', { start, end, name, email, message, details, joinUrl });
   return { id, joinUrl, manageUrl: url };
 }
 

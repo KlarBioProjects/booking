@@ -25,6 +25,9 @@
     day: null,          // selected 'YYYY-MM-DD'
     slot: null,         // selected slot
     manage: qs.get('manage') ? { token: qs.get('manage'), booking: null } : null, // rescheduling / cancelling
+    // /contact: a contact form comes first, then the calendar.
+    flow: document.body.dataset.flow === 'contact' || qs.get('flow') === 'contact' ? 'contact' : 'basic',
+    contact: null,      // the contact form's answers
   };
 
   // ---- parent-page communication (iframe auto-height, booked event) --------
@@ -155,7 +158,7 @@
         n.type = 'button';
         n.className = 'kb-slot-next';
         n.textContent = 'Next';
-        n.addEventListener('click', state.manage ? goToConfirm : goToForm);
+        n.addEventListener('click', state.manage ? goToConfirm : state.flow === 'contact' ? goToReview : goToForm);
         row.appendChild(n);
       }
       t.addEventListener('click', function () { state.slot = s; renderSlots(); });
@@ -165,8 +168,8 @@
 
   // ---- steps -----------------------------------------------------------------
   function show(step) {
-    ['stepManage', 'stepPick', 'stepForm', 'stepConfirm', 'stepDone'].forEach(function (id) { $(id).hidden = id !== step; });
-    $('whenMeta').hidden = step === 'stepPick' || !state.slot;
+    ['stepManage', 'stepContact', 'stepPick', 'stepForm', 'stepReview', 'stepConfirm', 'stepDone'].forEach(function (id) { $(id).hidden = id !== step; });
+    $('whenMeta').hidden = step === 'stepPick' || step === 'stepContact' || !state.slot;
     if (state.slot) $('whenText').textContent = fmtFull(state.slot);
     sendHeight();
   }
@@ -184,33 +187,103 @@
     if (!name) { f.name.setAttribute('aria-invalid', 'true'); $('formError').textContent = 'Please enter your name.'; f.name.focus(); return; }
     if (!email || !f.email.checkValidity()) { f.email.setAttribute('aria-invalid', 'true'); $('formError').textContent = 'Please enter a valid e-mail address.'; f.email.focus(); return; }
 
-    var btn = $('submitBtn');
+    book({
+      start: state.slot.start, name: name, email: email,
+      message: f.message.value.trim(), website: f.website.value, timezone: state.tz,
+    }, $('submitBtn'), $('formError'));
+  }
+
+  // Sends a booking and shows the result. Used by both the basic form and the /contact flow.
+  function book(payload, btn, errorEl) {
+    var label = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Scheduling…';
-    $('formError').textContent = '';
+    errorEl.textContent = '';
     api('/api/book', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        start: state.slot.start, name: name, email: email,
-        message: f.message.value.trim(), website: f.website.value, timezone: state.tz,
-      }),
+      body: JSON.stringify(payload),
     }).then(function (res) {
       showDone("You're booked", fmtFull(res), res.demo
         ? 'Demo mode: no real invitation was sent.'
-        : 'A Microsoft Teams invitation is on its way to ' + email + '. Please accept it to confirm. The join link is in the invitation.',
+        : 'A Microsoft Teams invitation is on its way to ' + payload.email + '. Please accept it to confirm. The join link is in the invitation.',
         res.manageUrl, 'Need to reschedule or cancel?');
       post({ type: 'klar-booking:booked', start: res.start, end: res.end });
     }).catch(function (err) {
-      $('formError').textContent = err.message;
+      errorEl.textContent = err.message;
       if (err.status === 409) {
         state.slot = null;
         loadAvailability().then(function () { setTimeout(function () { show('stepPick'); }, 1600); });
       }
     }).then(function () {
       btn.disabled = false;
-      btn.textContent = 'Schedule meeting';
+      btn.textContent = label;
     });
+  }
+
+  // ---- /contact flow ---------------------------------------------------------
+  function fillSelect(sel, options) {
+    (options || []).forEach(function (o) {
+      var opt = document.createElement('option');
+      opt.value = o;
+      opt.textContent = o;
+      sel.appendChild(opt);
+    });
+  }
+
+  function submitContact(e) {
+    e.preventDefault();
+    var f = $('contactForm');
+    var err = $('contactError');
+    f.querySelectorAll('[aria-invalid]').forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    f.querySelector('.kb-check-field').classList.remove('is-invalid');
+    var checks = [
+      ['name', 'Please enter your full name.'],
+      ['email', 'Please enter a valid work e-mail address.'],
+      ['company', 'Please enter your company name.'],
+      ['companyType', 'Please choose what best describes your company.'],
+      ['message', 'Please tell us briefly what you would like to talk about.'],
+    ];
+    for (var i = 0; i < checks.length; i++) {
+      var el = f[checks[i][0]];
+      if (!el.value.trim() || !el.checkValidity()) {
+        el.setAttribute('aria-invalid', 'true');
+        err.textContent = checks[i][1];
+        el.focus();
+        return;
+      }
+    }
+    if (!f.consent.checked) {
+      f.querySelector('.kb-check-field').classList.add('is-invalid');
+      err.textContent = 'Please agree to be contacted so we can confirm your meeting.';
+      f.consent.focus();
+      return;
+    }
+    err.textContent = '';
+    state.contact = {
+      name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
+      company: f.company.value.trim(), role: f.role.value.trim(), companyType: f.companyType.value,
+      message: f.message.value.trim(), source: f.source.value, website: f.website.value,
+    };
+    show('stepPick');
+    $('app').scrollIntoView({ block: 'start' });
+  }
+
+  function goToReview() {
+    var c = state.contact;
+    $('reviewWhen').textContent = fmtFull(state.slot);
+    $('reviewWho').textContent = c.name + ' · ' + c.email + ' · ' + c.company;
+    $('reviewError').textContent = '';
+    show('stepReview');
+  }
+
+  function confirmContactBooking() {
+    var c = state.contact;
+    book({
+      flow: 'contact', start: state.slot.start, timezone: state.tz, consent: true,
+      name: c.name, email: c.email, phone: c.phone, company: c.company, role: c.role,
+      companyType: c.companyType, message: c.message, source: c.source, website: c.website,
+    }, $('reviewBtn'), $('reviewError'));
   }
 
   function showDone(title, when, text, linkUrl, linkText, cancelled) {
@@ -343,12 +416,18 @@
   $('cancelBtn').addEventListener('click', function () { $('manageActions').hidden = true; $('cancelForm').hidden = false; sendHeight(); });
   $('keepBtn').addEventListener('click', function () { $('cancelForm').hidden = true; $('manageActions').hidden = false; sendHeight(); });
   $('cancelForm').addEventListener('submit', confirmCancel);
+  $('contactForm').addEventListener('submit', submitContact);
+  $('contactForm').addEventListener('input', function (e) { e.target.removeAttribute('aria-invalid'); $('contactError').textContent = ''; });
+  $('contactForm').addEventListener('change', function (e) { if (e.target.name === 'consent') e.target.closest('.kb-check-field').classList.remove('is-invalid'); });
+  $('backToContact').addEventListener('click', function () { show('stepContact'); });
+  $('backBtn3').addEventListener('click', function () { show('stepPick'); });
+  $('reviewBtn').addEventListener('click', confirmContactBooking);
   $('form').addEventListener('submit', submit);
   $('form').addEventListener('input', function (e) { e.target.removeAttribute('aria-invalid'); $('formError').textContent = ''; });
 
   // Prefill (?name=&email=) like Calendly
-  if (qs.get('name')) $('name').value = qs.get('name');
-  if (qs.get('email')) $('email').value = qs.get('email');
+  if (qs.get('name')) $('name').value = $('contactForm').name.value = qs.get('name');
+  if (qs.get('email')) $('email').value = $('contactForm').email.value = qs.get('email');
 
   renderDow();
   renderTz();
@@ -361,6 +440,20 @@
     $('description').hidden = !cfg.description;
     if (cfg.avatarUrl) { $('avatar').src = cfg.avatarUrl; $('avatar').hidden = false; }
     document.title = cfg.meetingTitle + ' · ' + cfg.hostName;
+    if (cfg.contactForm) {
+      fillSelect($('companyType'), cfg.contactForm.companyTypes);
+      fillSelect($('source'), cfg.contactForm.sources);
+      if (cfg.contactForm.privacyUrl) $('privacyLink').href = cfg.contactForm.privacyUrl;
+    }
   }).catch(function () {});
-  if (state.manage) startManage(); else loadAvailability();
+  if (state.manage) {
+    startManage();
+  } else if (state.flow === 'contact') {
+    $('backToContact').hidden = false;
+    $('pickStep').hidden = false;
+    show('stepContact');
+    loadAvailability(); // load the calendar in the background while they fill in the form
+  } else {
+    loadAvailability();
+  }
 })();

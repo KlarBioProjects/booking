@@ -43,12 +43,15 @@ const themeCss = `:root{--brand:${t.primary};--brand-hover:${t.primaryHover};--b
   + `--font:${t.font};--font-heading:${t.fontHeading};--font-label:${t.fontLabel};--radius:${t.radius};--btn-radius:${t.buttonRadius};}`;
 
 // The booking page itself: shown at / (standalone) and /widget (inside the embed iframe).
-app.get(['/', '/widget'], (req, res) => {
+// /contact is the same page starting with a contact form (also /widget?flow=contact).
+function sendBookingPage(req, res, flow) {
   const ancestors = config.embedAllowedOrigins.includes('*') ? '*' : config.embedAllowedOrigins.join(' ');
   res.set('Content-Security-Policy', `frame-ancestors 'self' ${ancestors}`);
   res.set('Cache-Control', 'no-cache');
-  res.type('html').send(widgetTemplate.replace('/*THEME*/', themeCss));
-});
+  res.type('html').send(widgetTemplate.replace('/*THEME*/', themeCss).replace('<body>', `<body data-flow="${flow}">`));
+}
+app.get(['/', '/widget'], (req, res) => sendBookingPage(req, res, req.query.flow === 'contact' ? 'contact' : 'basic'));
+app.get('/contact', (req, res) => sendBookingPage(req, res, 'contact'));
 
 app.get('/embed.js', (req, res) => {
   res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' });
@@ -75,6 +78,7 @@ app.get('/api/config', (req, res) => {
     hostTimezone: a.timezone,
     hostTimezoneLabel: a.timezoneLabel,
     demo: config.demoMode,
+    contactForm: config.contactForm,
   });
 });
 
@@ -113,12 +117,26 @@ app.post('/api/book', rateLimit({ windowMs: 60 * 60e3, max: 8 }), async (req, re
   if (!EMAIL_RE.test(email) || email.length > 254) return res.status(400).json({ error: 'Please enter a valid e-mail address.' });
   if (message.length > 2000) return res.status(400).json({ error: 'Message is too long (max 2000 characters).' });
 
+  // Extra fields from the /contact form.
+  let details = null;
+  if (body.flow === 'contact') {
+    const text = (k, max) => String(body[k] || '').trim().replace(/\s+/g, ' ').slice(0, max);
+    details = {
+      phone: text('phone', 40), company: text('company', 150), role: text('role', 100),
+      companyType: text('companyType', 100), source: text('source', 100),
+    };
+    if (!details.company) return res.status(400).json({ error: 'Please enter your company name.' });
+    if (!details.companyType) return res.status(400).json({ error: 'Please choose what best describes your company.' });
+    if (!message) return res.status(400).json({ error: 'Please tell us what you would like to talk about.' });
+    if (body.consent !== true) return res.status(400).json({ error: 'Please agree to be contacted so we can confirm your meeting.' });
+  }
+
   try {
     const result = await withLock(async () => {
       const check = await availability.checkSlot(start);
       if (!check.ok) return { status: 409, json: { error: 'Sorry, that time was just taken. Please pick another slot.' } };
       const { slot } = check;
-      const booking = await bookings.create({ start: slot.start, end: slot.end, name, email, message });
+      const booking = await bookings.create({ start: slot.start, end: slot.end, name, email, message, details });
       availability.invalidateBusyCache();
       return {
         status: 200,
